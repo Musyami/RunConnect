@@ -3,19 +3,27 @@
 // app/daftar/event/page.tsx
 // Halaman formulir pengajuan Event Lari (khusus Mitra) sesuai prototipe dan PRD.
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AuthGate, SubmissionDone, PoinListInput, SosmedListInput, SosmedItem } from "@/components/FormComponents";
+import ImageUploader from "@/components/ImageUploader";
+import { createSubmission, updateSubmission } from "@/lib/actions/submissions";
+import { createClient } from "@/lib/supabase/client";
 
-export default function DaftarEventPage() {
+function DaftarEventContent() {
+  const searchParams = useSearchParams();
+  const editId = searchParams?.get("edit");
+
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // State Formulir
   const [judul, setJudul] = useState("");
   const [deskripsi, setDeskripsi] = useState("");
   const [organizer, setOrganizer] = useState("");
-  const [posterUploaded, setPosterUploaded] = useState(false);
+  const [posterUrl, setPosterUrl] = useState("");
   const [benefits, setBenefits] = useState<string[]>([]);
   const [whatsapp, setWhatsapp] = useState("");
   const [instagram, setInstagram] = useState("");
@@ -23,7 +31,9 @@ export default function DaftarEventPage() {
   const [tglBuka, setTglBuka] = useState("");
   const [tglTutup, setTglTutup] = useState("");
   const [tglMulai, setTglMulai] = useState("");
+  const [jamMulai, setJamMulai] = useState("");
   const [tglSelesai, setTglSelesai] = useState("");
+  const [jamSelesai, setJamSelesai] = useState("");
   const [alamat, setAlamat] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
   const [area, setArea] = useState("");
@@ -37,6 +47,99 @@ export default function DaftarEventPage() {
 
   // State Galat Validasi
   const [showErrors, setShowErrors] = useState(false);
+
+  // Muat data jika dalam mode edit
+  useEffect(() => {
+    if (!editId) return;
+    const fetchExisting = async () => {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("submissions")
+        .select("data")
+        .eq("id", Number(editId))
+        .single();
+
+      if (error || !data?.data) return;
+      const d = data.data;
+      if (d.judul) setJudul(d.judul);
+      if (d.deskripsi) setDeskripsi(d.deskripsi);
+      if (d.organizer) setOrganizer(d.organizer);
+      if (d.poster) setPosterUrl(d.poster);
+      if (d.benefit) setBenefits(d.benefit);
+      if (d.kontak_whatsapp) setWhatsapp(d.kontak_whatsapp);
+      if (d.kontak_instagram) setInstagram(d.kontak_instagram);
+      if (d.extra_sosmed) setExtraSosmed(d.extra_sosmed);
+      if (d.tgl_buka) setTglBuka(d.tgl_buka);
+      if (d.tgl_tutup) setTglTutup(d.tgl_tutup);
+      if (d.tgl_mulai) {
+        const str = String(d.tgl_mulai);
+        if (str.includes("T")) {
+          const dt = new Date(str);
+          if (!isNaN(dt.getTime())) {
+            const wibDate = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "Asia/Jakarta",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(dt);
+            const wibTime = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Asia/Jakarta",
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }).format(dt);
+            setTglMulai(wibDate);
+            if (d.jam_mulai) setJamMulai(String(d.jam_mulai));
+            else if (wibTime !== "00:00" && !(dt.getUTCHours() === 0 && dt.getUTCMinutes() === 0)) {
+              setJamMulai(wibTime);
+            }
+          }
+        } else {
+          setTglMulai(str);
+          if (d.jam_mulai) setJamMulai(String(d.jam_mulai));
+        }
+      }
+      if (d.tgl_selesai) {
+        const str = String(d.tgl_selesai);
+        if (str.includes("T")) {
+          const dt = new Date(str);
+          if (!isNaN(dt.getTime())) {
+            const wibDate = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "Asia/Jakarta",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).format(dt);
+            const wibTime = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Asia/Jakarta",
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }).format(dt);
+            setTglSelesai(wibDate);
+            if (d.jam_selesai) setJamSelesai(String(d.jam_selesai));
+            else if (wibTime !== "00:00" && !(dt.getUTCHours() === 0 && dt.getUTCMinutes() === 0)) {
+              setJamSelesai(wibTime);
+            }
+          }
+        } else {
+          setTglSelesai(str);
+          if (d.jam_selesai) setJamSelesai(String(d.jam_selesai));
+        }
+      }
+      if (d.alamat) setAlamat(d.alamat);
+      if (d.link_maps) setMapsUrl(d.link_maps);
+      if (d.area) setArea(d.area);
+      if (d.kecamatan) setKecamatan(d.kecamatan);
+      if (d.kabupaten) setKabupaten(d.kabupaten);
+      if (d.jenis_event) setJenisEvent(d.jenis_event);
+      if (d.kategori_jarak) setSelectedCats(d.kategori_jarak);
+      if (d.biaya) setCatPrices(d.biaya);
+      if (d.link_daftar) setLinkDaftar(d.link_daftar);
+      if (d.link_guidebook) setLinkGuidebook(d.link_guidebook);
+    };
+    fetchExisting();
+  }, [editId]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -57,7 +160,7 @@ export default function DaftarEventPage() {
     setCatPrices({ ...catPrices, [cat]: price });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
 
@@ -66,14 +169,16 @@ export default function DaftarEventPage() {
       judul.trim() !== "" &&
       deskripsi.trim() !== "" &&
       organizer.trim() !== "" &&
-      posterUploaded &&
+      posterUrl !== "" &&
       benefits.length > 0 &&
       whatsapp.trim() !== "" &&
       instagram.trim() !== "" &&
       tglBuka !== "" &&
       tglTutup !== "" &&
       tglMulai !== "" &&
+      jamMulai !== "" &&
       tglSelesai !== "" &&
+      jamSelesai !== "" &&
       alamat.trim() !== "" &&
       mapsUrl.trim() !== "" &&
       area !== "" &&
@@ -88,8 +193,55 @@ export default function DaftarEventPage() {
       return;
     }
 
-    setIsSubmitted(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setIsSubmitting(true);
+
+    const tglMulaiTimestamptz = `${tglMulai}T${jamMulai}:00+07:00`;
+    const tglSelesaiTimestamptz = `${tglSelesai}T${jamSelesai}:00+07:00`;
+
+    const payload = {
+      judul,
+      deskripsi,
+      organizer,
+      poster: posterUrl,
+      benefit: benefits,
+      whatsapp,
+      instagram,
+      extra_sosmed: extraSosmed,
+      tglBuka,
+      tglTutup,
+      tglMulai: tglMulaiTimestamptz,
+      tglSelesai: tglSelesaiTimestamptz,
+      jamMulai,
+      jamSelesai,
+      alamat,
+      linkMaps: mapsUrl,
+      area,
+      kecamatan,
+      kabupaten: kabupaten || "Kota Surabaya",
+      jenisEvent,
+      kategoriJarak: selectedCats,
+      biaya: catPrices,
+      linkDaftar,
+      linkGuidebook,
+    };
+
+    try {
+      const res = editId
+        ? await updateSubmission(Number(editId), payload)
+        : await createSubmission("event", payload);
+
+      if (res.success) {
+        setIsSubmitted(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        showToast(res.error || "Gagal mengirim pengajuan.");
+      }
+    } catch (err: unknown) {
+      console.error("Gagal submit event:", err);
+      showToast("Terjadi kendala jaringan saat mengirim pengajuan.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -182,22 +334,15 @@ export default function DaftarEventPage() {
                   </div>
 
                   {/* Gambar Poster */}
-                  <div className="fg">
-                    <label>Gambar Poster *</label>
-                    <div
-                      className={`up ${posterUploaded ? "ok" : ""}`}
-                      onClick={() => setPosterUploaded(true)}
-                    >
-                      {posterUploaded
-                        ? "✓ Poster berhasil dipilih: poster-event.jpg"
-                        : "PNG/JPG/WEBP maks. 5 MB, disarankan rasio 4:5 (Klik untuk simulasi unggah)"}
-                    </div>
-                    {showErrors && !posterUploaded && (
-                      <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib diisi.
-                      </div>
-                    )}
-                  </div>
+                  <ImageUploader
+                    label="Gambar Poster"
+                    folder="posters"
+                    aspectHint="disarankan rasio 4:5"
+                    required={true}
+                    valueUrl={posterUrl}
+                    onUploaded={(url) => setPosterUrl(url)}
+                    error={showErrors && !posterUrl}
+                  />
 
                   {/* Fasilitas dan Benefit */}
                   <div className="fg">
@@ -285,7 +430,7 @@ export default function DaftarEventPage() {
                     </div>
                   </div>
 
-                  {/* Tanggal Pelaksanaan Event */}
+                  {/* Tanggal & Jam Pelaksanaan Event */}
                   <div className="two">
                     <div className="fg">
                       <label>Tanggal Mulai Event *</label>
@@ -301,6 +446,22 @@ export default function DaftarEventPage() {
                       )}
                     </div>
                     <div className="fg">
+                      <label>Jam Mulai Event (WIB) *</label>
+                      <input
+                        type="time"
+                        value={jamMulai}
+                        onChange={(e) => setJamMulai(e.target.value)}
+                      />
+                      {showErrors && !jamMulai && (
+                        <div className="err" style={{ display: "block" }}>
+                          Wajib diisi.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="two">
+                    <div className="fg">
                       <label>Tanggal Selesai Event *</label>
                       <input
                         type="date"
@@ -308,6 +469,19 @@ export default function DaftarEventPage() {
                         onChange={(e) => setTglSelesai(e.target.value)}
                       />
                       {showErrors && !tglSelesai && (
+                        <div className="err" style={{ display: "block" }}>
+                          Wajib diisi.
+                        </div>
+                      )}
+                    </div>
+                    <div className="fg">
+                      <label>Jam Selesai Event (WIB) *</label>
+                      <input
+                        type="time"
+                        value={jamSelesai}
+                        onChange={(e) => setJamSelesai(e.target.value)}
+                      />
+                      {showErrors && !jamSelesai && (
                         <div className="err" style={{ display: "block" }}>
                           Wajib diisi.
                         </div>
@@ -496,8 +670,8 @@ export default function DaftarEventPage() {
                     <Link className="btn out" href="/">
                       Kembali
                     </Link>
-                    <button type="submit" className="btn">
-                      Kirim untuk Review
+                    <button type="submit" className="btn" disabled={isSubmitting}>
+                      {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
                     </button>
                   </div>
                 </form>
@@ -507,5 +681,21 @@ export default function DaftarEventPage() {
         </section>
       </div>
     </main>
+  );
+}
+
+export default function DaftarEventPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="w">
+          <section className="s narrow">
+            <div className="empty">Memuat formulir...</div>
+          </section>
+        </div>
+      }
+    >
+      <DaftarEventContent />
+    </Suspense>
   );
 }

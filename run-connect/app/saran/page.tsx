@@ -7,12 +7,14 @@ import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AuthGate, SubmissionDone } from "@/components/FormComponents";
+import { createUsulan } from "@/lib/actions/usulan";
 
 function SaranContent() {
   const searchParams = useSearchParams();
   const namaTempatParam = searchParams?.get("nama") || "Taman Bungkul";
 
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [selectedParts, setSelectedParts] = useState<string[]>([]);
@@ -46,7 +48,7 @@ function SaranContent() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
 
@@ -55,8 +57,29 @@ function SaranContent() {
       return;
     }
 
-    setIsSubmitted(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setIsSubmitting(true);
+
+    try {
+      const res = await createUsulan({
+        jenis: "sarankan_perubahan",
+        subjek: `Saran Perubahan: ${namaTempatParam}`,
+        objekDimaksud: namaTempatParam,
+        isi: penjelasan,
+        bukti,
+        bagian: selectedParts,
+      });
+
+      if (res.success) {
+        setIsSubmitted(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        showToast(res.error || "Gagal mengirim saran.");
+      }
+    } catch {
+      showToast("Terjadi kendala jaringan saat mengirim saran.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -151,8 +174,8 @@ function SaranContent() {
                     <Link className="btn out" href="/tempat-lari">
                       Kembali
                     </Link>
-                    <button type="submit" className="btn">
-                      Kirim untuk Review
+                    <button type="submit" className="btn" disabled={isSubmitting}>
+                      {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
                     </button>
                   </div>
                 </form>

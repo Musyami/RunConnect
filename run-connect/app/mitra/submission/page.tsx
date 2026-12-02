@@ -4,42 +4,52 @@
 // Halaman Submission Mitra sesuai prototipe reference/Run_Connect.html baris 317 dan PRD.
 // Memuat tab saringan (Semua, Event, Komunitas), daftar status pengajuan, tombol Ubah dan Laporkan Koreksi Data.
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import MitraHeader from "@/components/MitraHeader";
 import { AuthGate } from "@/components/FormComponents";
-import { sampleSubmissions } from "@/data";
+import { useAuth } from "@/context/AuthContext";
+import { fetchUserSubmissions, UserSubmissionItem } from "@/lib/supabase/queries";
 
 export default function MitraSubmissionPage() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"Semua" | "Event" | "Komunitas">("Semua");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [submissions, setSubmissions] = useState<UserSubmissionItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
+  const loadSubmissions = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const data = await fetchUserSubmissions(user.id);
+      // Saring hanya jenis event dan komunitas untuk mitra
+      const mitraOnly = data.filter((s) => s.jenis === "event" || s.jenis === "komunitas");
+      setSubmissions(mitraOnly);
+    } catch (err) {
+      console.error("Gagal memuat submission mitra:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
-  const filteredSubmissions = sampleSubmissions.filter(
-    (item) => activeTab === "Semua" || item.jenis === activeTab
-  );
+  useEffect(() => {
+    loadSubmissions();
+  }, [loadSubmissions]);
+
+  const filteredSubmissions = submissions.filter((item) => {
+    if (activeTab === "Semua") return true;
+    return item.jenis.toLowerCase() === activeTab.toLowerCase();
+  });
 
   const getStatusBadge = (status: string) => {
-    if (status === "Dipublikasikan") return <span className="lb g">Dipublikasikan</span>;
-    if (status === "Menunggu review") return <span className="lb o">Menunggu review</span>;
+    const s = status.toLowerCase();
+    if (s === "dipublikasikan") return <span className="lb g">Dipublikasikan</span>;
+    if (s === "menunggu_review" || s === "menunggu review") return <span className="lb o">Menunggu review</span>;
     return <span className="lb x">Ditolak</span>;
   };
 
   return (
     <main>
-      {/* Toast Notifikasi */}
-      {toastMessage && (
-        <div className="toast" role="status" aria-live="polite">
-          {toastMessage}
-        </div>
-      )}
-
       <MitraHeader />
 
       <div className="w">
@@ -62,49 +72,64 @@ export default function MitraSubmissionPage() {
             </div>
 
             {/* Daftar Pengajuan */}
-            {filteredSubmissions.length > 0 ? (
-              filteredSubmissions.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="box"
-                  style={{
-                    marginBottom: "12px",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div>
-                    <b>{sub.judul}</b> <span className="loc">{sub.jenis}</span>
-                    <div style={{ marginTop: "6px" }}>
-                      {getStatusBadge(sub.status)}
-                      {sub.alasan && (
-                        <span className="loc" style={{ marginLeft: "8px" }}>
-                          Alasan: {sub.alasan}
-                        </span>
-                      )}
+            {loading ? (
+              <div className="empty">Memuat daftar submission...</div>
+            ) : filteredSubmissions.length > 0 ? (
+              filteredSubmissions.map((sub) => {
+                const title = sub.data?.judul || sub.data?.nama || `Pengajuan ${sub.jenis}`;
+                const jenisLabel = sub.jenis.charAt(0).toUpperCase() + sub.jenis.slice(1);
+                const editUrl =
+                  sub.jenis.toLowerCase() === "event"
+                    ? `/daftar/event?edit=${sub.id}`
+                    : `/daftar/komunitas?edit=${sub.id}`;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className="box"
+                    style={{
+                      marginBottom: "12px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <b>{title}</b> <span className="loc">{jenisLabel}</span>
+                      <div style={{ marginTop: "6px" }}>
+                        {getStatusBadge(sub.status)}
+                        {sub.alasan_penolakan && (
+                          <span className="loc" style={{ marginLeft: "8px", color: "#C62828" }}>
+                            Alasan: {sub.alasan_penolakan}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <Link className="btn out sm" href={editUrl}>
+                        Ubah
+                      </Link>
+                      <Link className="btn out sm" href="/koreksi">
+                        Laporkan Koreksi Data
+                      </Link>
                     </div>
                   </div>
-
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="btn out sm"
-                      onClick={() => showToast("Membuka formulir ubah")}
-                    >
-                      Ubah
-                    </button>
-                    <Link className="btn out sm" href="/koreksi">
-                      Laporkan Koreksi Data
-                    </Link>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div className="empty">
                 <h3>0 item ditemukan</h3>
+                <p>Belum ada pengajuan {activeTab !== "Semua" ? activeTab.toLowerCase() : ""}.</p>
+                <Link
+                  className="btn"
+                  href={activeTab === "Komunitas" ? "/daftar/komunitas" : "/daftar/event"}
+                  style={{ marginTop: "12px" }}
+                >
+                  Kirim Pengajuan Baru
+                </Link>
               </div>
             )}
           </AuthGate>

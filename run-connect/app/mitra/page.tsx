@@ -3,20 +3,52 @@
 // app/mitra/page.tsx
 // Halaman Dashboard Mitra sesuai prototipe reference/Run_Connect.html baris 315 dan PRD.
 
-import React from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import MitraHeader from "@/components/MitraHeader";
 import { AuthGate } from "@/components/FormComponents";
 import EventCard from "@/components/EventCard";
 import { useAuth } from "@/context/AuthContext";
-import { sampleEvents } from "@/data";
+import { fetchUserSubmissions, fetchUserEvents, UserSubmissionItem } from "@/lib/supabase/queries";
+import { EventData } from "@/data";
 
 export default function DashboardMitraPage() {
   const { user } = useAuth();
   const firstName = user?.name ? user.name.split(" ")[0] : "Mitra";
 
-  // Event milik mitra (data contoh 2 event pertama)
-  const myEvents = sampleEvents.slice(0, 2);
+  const [submissions, setSubmissions] = useState<UserSubmissionItem[]>([]);
+  const [myEvents, setMyEvents] = useState<EventData[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [subsData, eventsData] = await Promise.all([
+        fetchUserSubmissions(user.id),
+        fetchUserEvents(user.id),
+      ]);
+      const mitraOnly = subsData.filter((s) => s.jenis === "event" || s.jenis === "komunitas");
+      setSubmissions(mitraOnly);
+      setMyEvents(eventsData);
+    } catch (err) {
+      console.error("Gagal memuat data dashboard mitra:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const totalPengajuan = submissions.length;
+  const menungguReview = submissions.filter(
+    (s) => s.status.toLowerCase() === "menunggu_review" || s.status.toLowerCase() === "menunggu review"
+  ).length;
+  const dipublikasikan = submissions.filter(
+    (s) => s.status.toLowerCase() === "dipublikasikan"
+  ).length;
 
   return (
     <main>
@@ -45,15 +77,15 @@ export default function DashboardMitraPage() {
             {/* Statistik Ringkas */}
             <div className="sc">
               <div>
-                <b>3</b>
+                <b>{totalPengajuan}</b>
                 <span>Total pengajuan</span>
               </div>
               <div>
-                <b>1</b>
+                <b>{menungguReview}</b>
                 <span>Menunggu review</span>
               </div>
               <div>
-                <b>1</b>
+                <b>{dipublikasikan}</b>
                 <span>Dipublikasikan</span>
               </div>
             </div>
@@ -61,7 +93,9 @@ export default function DashboardMitraPage() {
             {/* Daftar Event Saya */}
             <h3 style={{ margin: "28px 0 12px" }}>Event Saya</h3>
 
-            {myEvents.length > 0 ? (
+            {loading ? (
+              <div className="empty">Memuat data...</div>
+            ) : myEvents.length > 0 ? (
               <div className="grid">
                 {myEvents.map((event) => (
                   <EventCard key={event.id} event={event} />

@@ -1,18 +1,38 @@
 "use client";
 
 // app/akun/profil/page.tsx
-// Halaman Profil Pengguna Lari sesuai prototipe reference/Run_Connect.html baris 320-321 dan PRD.
+// Halaman Profil Pengguna Lari sesuai prototipe dan PRD2.
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import AkunHeader from "@/components/AkunHeader";
 import { AuthGate } from "@/components/FormComponents";
 import { useAuth } from "@/context/AuthContext";
+import { createClient } from "@/lib/supabase/client";
 
 export default function AkunProfilPage() {
   const { user } = useAuth();
-  const [name, setName] = useState(user?.name || "Darren Pratama");
+  const [supabase] = useState(() => createClient());
+  const [name, setName] = useState(user?.name || "");
   const [wa, setWa] = useState("");
+  const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      setName(user.name);
+      supabase
+        .from("profiles")
+        .select("nomor_whatsapp, nama")
+        .eq("id", user.id)
+        .single()
+        .then(({ data }) => {
+          if (data) {
+            if (data.nama) setName(data.nama);
+            if (data.nomor_whatsapp) setWa(data.nomor_whatsapp);
+          }
+        });
+    }
+  }, [user, supabase]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -21,9 +41,27 @@ export default function AkunProfilPage() {
     }, 2500);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    showToast("Perubahan disimpan");
+    if (!user) return;
+    setSaving(true);
+
+    try {
+      const { error } = await supabase
+        .from("profiles")
+        .update({ nama: name, nomor_whatsapp: wa })
+        .eq("id", user.id);
+
+      if (error) {
+        showToast("Gagal menyimpan perubahan");
+      } else {
+        showToast("Perubahan disimpan");
+      }
+    } catch {
+      showToast("Gagal menyimpan perubahan");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -51,6 +89,7 @@ export default function AkunProfilPage() {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    required
                   />
                 </div>
 
@@ -59,7 +98,7 @@ export default function AkunProfilPage() {
                   <label>Email (dari Google)</label>
                   <input
                     type="email"
-                    value={user?.email || "darren@contoh.id"}
+                    value={user?.email || ""}
                     disabled
                   />
                 </div>
@@ -77,8 +116,8 @@ export default function AkunProfilPage() {
 
                 {/* Tombol Simpan Perubahan */}
                 <div className="fbar">
-                  <button type="submit" className="btn">
-                    Simpan Perubahan
+                  <button type="submit" className="btn" disabled={saving}>
+                    {saving ? "Menyimpan..." : "Simpan Perubahan"}
                   </button>
                 </div>
               </form>

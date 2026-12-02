@@ -3,21 +3,29 @@
 // app/daftar/komunitas/page.tsx
 // Halaman formulir pengajuan Komunitas Lari (khusus Mitra) sesuai prototipe dan PRD.
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AuthGate, SubmissionDone, SosmedListInput, SosmedItem } from "@/components/FormComponents";
+import ImageUploader from "@/components/ImageUploader";
+import { createSubmission, updateSubmission } from "@/lib/actions/submissions";
+import { createClient } from "@/lib/supabase/client";
 
 const HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
 
-export default function DaftarKomunitasPage() {
+function DaftarKomunitasContent() {
+  const searchParams = useSearchParams();
+  const editId = searchParams?.get("edit");
+
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // State Formulir
   const [nama, setNama] = useState("");
   const [deskripsi, setDeskripsi] = useState("");
-  const [fotoUploaded, setFotoUploaded] = useState(false);
-  const [logoUploaded, setLogoUploaded] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
   const [area, setArea] = useState("");
   const [kecamatan, setKecamatan] = useState("");
   const [kabupaten, setKabupaten] = useState("");
@@ -52,6 +60,56 @@ export default function DaftarKomunitasPage() {
   // State Galat Validasi
   const [showErrors, setShowErrors] = useState(false);
 
+  // Muat data jika dalam mode edit
+  useEffect(() => {
+    if (!editId) return;
+    const fetchExisting = async () => {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("submissions")
+        .select("data")
+        .eq("id", Number(editId))
+        .single();
+
+      if (error || !data?.data) return;
+      const d = data.data;
+      if (d.nama) setNama(d.nama);
+      if (d.deskripsi) setDeskripsi(d.deskripsi);
+      if (d.foto) setFotoUrl(d.foto);
+      if (d.logo) setLogoUrl(d.logo);
+      if (d.area) setArea(d.area);
+      if (d.kecamatan) setKecamatan(d.kecamatan);
+      if (d.kabupaten) setKabupaten(d.kabupaten);
+      if (d.jumlah_anggota) setJumlahAnggota(String(d.jumlah_anggota));
+      if (d.keanggotaan) setKeanggotaan(d.keanggotaan === "umum" ? "Umum" : "Khusus");
+      if (d.keanggotaan_ket) setKeanggotaanKet(d.keanggotaan_ket);
+      if (d.jadwal) {
+        if (d.jadwal.hari_fleksibel) setHariFleksibel(true);
+        else {
+          setHariDari(d.jadwal.hari_dari || "");
+          setHariSampai(d.jadwal.hari_sampai || "");
+        }
+        if (d.jadwal.jam_fleksibel) setJamFleksibel(true);
+        else {
+          setJamMulai(d.jadwal.jam_mulai || "");
+          setJamSelesai(d.jadwal.jam_selesai || "");
+        }
+        if (d.jadwal.jarak_fleksibel) setJarakFleksibel(true);
+        else setJarak(d.jadwal.jarak || "");
+        if (d.jadwal.pace_fleksibel) setPaceFleksibel(true);
+        else setPace(d.jadwal.pace || "");
+      }
+      if (d.lokasi_kumpul) setAlamatKumpul(d.lokasi_kumpul);
+      if (d.lokasi_kumpul_maps) setMapsKumpul(d.lokasi_kumpul_maps);
+      if (d.kontak_whatsapp) setWhatsapp(d.kontak_whatsapp);
+      if (d.kontak_instagram) setInstagram(d.kontak_instagram);
+      if (d.kontak_email) setEmail(d.kontak_email);
+      if (d.kontak_website) setWebsite(d.kontak_website);
+      if (d.extra_sosmed) setExtraSosmed(d.extra_sosmed);
+    };
+    fetchExisting();
+  }, [editId]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -59,7 +117,7 @@ export default function DaftarKomunitasPage() {
     }, 2500);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
 
@@ -72,8 +130,8 @@ export default function DaftarKomunitasPage() {
     const isBasicValid =
       nama.trim() !== "" &&
       deskripsi.trim() !== "" &&
-      fotoUploaded &&
-      logoUploaded &&
+      fotoUrl !== "" &&
+      logoUrl !== "" &&
       area !== "" &&
       (kecamatan.trim() !== "" || kabupaten.trim() !== "") &&
       jumlahAnggota.trim() !== "" &&
@@ -90,8 +148,57 @@ export default function DaftarKomunitasPage() {
       return;
     }
 
-    setIsSubmitted(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setIsSubmitting(true);
+
+    const payload = {
+      nama,
+      deskripsi,
+      foto: fotoUrl,
+      logo: logoUrl,
+      area,
+      kecamatan,
+      kabupaten: kabupaten || "Kota Surabaya",
+      jumlahAnggota: Number(jumlahAnggota) || 0,
+      keanggotaan: keanggotaan.toLowerCase(),
+      keanggotaanKet,
+      jadwal: {
+        hari_dari: hariDari,
+        hari_sampai: hariSampai,
+        hari_fleksibel: hariFleksibel,
+        jam_mulai: jamMulai,
+        jam_selesai: jamSelesai,
+        jam_fleksibel: jamFleksibel,
+        jarak,
+        jarak_fleksibel: jarakFleksibel,
+        pace,
+        pace_fleksibel: paceFleksibel,
+      },
+      lokasiKumpul: alamatKumpul,
+      linkMapsKumpul: mapsKumpul,
+      whatsapp,
+      instagram,
+      email,
+      website,
+      extraSosmed,
+    };
+
+    try {
+      const res = editId
+        ? await updateSubmission(Number(editId), payload)
+        : await createSubmission("komunitas", payload);
+
+      if (res.success) {
+        setIsSubmitted(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        showToast(res.error || "Gagal mengirim pengajuan.");
+      }
+    } catch (err: unknown) {
+      console.error("Gagal submit komunitas:", err);
+      showToast("Terjadi kendala jaringan saat mengirim pengajuan.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -168,40 +275,26 @@ export default function DaftarKomunitasPage() {
                   </div>
 
                   {/* Foto Komunitas */}
-                  <div className="fg">
-                    <label>Foto Komunitas (foto bersama) *</label>
-                    <div
-                      className={`up ${fotoUploaded ? "ok" : ""}`}
-                      onClick={() => setFotoUploaded(true)}
-                    >
-                      {fotoUploaded
-                        ? "✓ Foto bersama berhasil dipilih: foto-bersama.jpg"
-                        : "Unggah foto bersama anggota komunitas (Klik untuk simulasi unggah)"}
-                    </div>
-                    {showErrors && !fotoUploaded && (
-                      <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib diisi.
-                      </div>
-                    )}
-                  </div>
+                  <ImageUploader
+                    label="Foto Komunitas (foto bersama)"
+                    folder="community-photos"
+                    aspectHint="disarankan rasio 4:3"
+                    required={true}
+                    valueUrl={fotoUrl}
+                    onUploaded={(url) => setFotoUrl(url)}
+                    error={showErrors && !fotoUrl}
+                  />
 
                   {/* Logo Komunitas */}
-                  <div className="fg">
-                    <label>Logo *</label>
-                    <div
-                      className={`up ${logoUploaded ? "ok" : ""}`}
-                      onClick={() => setLogoUploaded(true)}
-                    >
-                      {logoUploaded
-                        ? "✓ Logo berhasil dipilih: logo-komunitas.png"
-                        : "Unggah logo resmi komunitas (Klik untuk simulasi unggah)"}
-                    </div>
-                    {showErrors && !logoUploaded && (
-                      <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib diisi.
-                      </div>
-                    )}
-                  </div>
+                  <ImageUploader
+                    label="Logo Komunitas"
+                    folder="community-photos"
+                    aspectHint="disarankan rasio 1:1"
+                    required={true}
+                    valueUrl={logoUrl}
+                    onUploaded={(url) => setLogoUrl(url)}
+                    error={showErrors && !logoUrl}
+                  />
 
                   {/* Area */}
                   <div className="fg">
@@ -526,8 +619,8 @@ export default function DaftarKomunitasPage() {
                     <Link className="btn out" href="/">
                       Kembali
                     </Link>
-                    <button type="submit" className="btn">
-                      Kirim untuk Review
+                    <button type="submit" className="btn" disabled={isSubmitting}>
+                      {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
                     </button>
                   </div>
                 </form>
@@ -537,5 +630,21 @@ export default function DaftarKomunitasPage() {
         </section>
       </div>
     </main>
+  );
+}
+
+export default function DaftarKomunitasPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="w">
+          <section className="s narrow">
+            <div className="empty">Memuat formulir...</div>
+          </section>
+        </div>
+      }
+    >
+      <DaftarKomunitasContent />
+    </Suspense>
   );
 }

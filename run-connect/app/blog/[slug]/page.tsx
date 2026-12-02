@@ -5,24 +5,60 @@
 // Menyajikan tata letak lebar (maks. 1100 px), gambar hero 21/9, kartu artikel lebar (960 px)
 // dengan teks 18 px jarak baris 1.8, gambar dalam artikel 16/9, tombol Bagikan (+ toast), dan artikel terkait.
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Share2 } from "lucide-react";
 import BlogCard from "@/components/BlogCard";
-import { sampleArticles } from "@/data";
+import { sampleArticles, ArticleData } from "@/data";
+import { fetchBlogPostBySlug, fetchPublishedBlogPosts } from "@/lib/supabase/queries";
 
 export default function DetailBlogPage() {
   const params = useParams();
   const slug = params?.slug as string;
 
-  // Cari artikel berdasarkan slug atau ID
-  const article =
-    sampleArticles.find((a) => a.slug === slug || String(a.id) === slug) ||
-    sampleArticles[0];
+  const [article, setArticle] = useState<ArticleData | null>(() => {
+    return sampleArticles.find((a) => a.slug === slug || String(a.id) === slug) || null;
+  });
+  const [relatedArticles, setRelatedArticles] = useState<ArticleData[]>(() => {
+    return sampleArticles.filter((a) => a.slug !== slug && String(a.id) !== slug).slice(0, 3);
+  });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Toast notifikasi salin link
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    if (!slug) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [artData, allArticles] = await Promise.all([
+        fetchBlogPostBySlug(slug),
+        fetchPublishedBlogPosts(),
+      ]);
+
+      if (artData) {
+        setArticle(artData);
+      }
+      if (allArticles && allArticles.length > 0) {
+        const related = allArticles
+          .filter((a) => a.slug !== slug && String(a.id) !== slug)
+          .slice(0, 3);
+        setRelatedArticles(related);
+      }
+    } catch (err) {
+      console.error("Gagal mengambil detail artikel:", err);
+      setLoadError("Gagal memuat artikel blog terbaru dari database.");
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -48,10 +84,35 @@ export default function DetailBlogPage() {
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
   };
 
-  // Artikel terkait (3 artikel lain)
-  const relatedArticles = sampleArticles
-    .filter((a) => a.id !== article.id)
-    .slice(0, 3);
+  // Loading State
+  if (loading && !article) {
+    return (
+      <main>
+        <div className="wb" style={{ padding: "60px 16px", textAlign: "center" }}>
+          <div className="spin" style={{ margin: "0 auto 16px" }} />
+          <p style={{ color: "var(--t2)", fontWeight: 500 }}>Memuat artikel blog...</p>
+        </div>
+      </main>
+    );
+  }
+
+  // Not Found State
+  if (!article) {
+    return (
+      <main>
+        <div className="wb" style={{ padding: "60px 16px", textAlign: "center" }}>
+          <div style={{ fontSize: "48px", marginBottom: "16px" }}>📰</div>
+          <h1 style={{ fontSize: "24px", marginBottom: "12px" }}>Artikel Tidak Ditemukan</h1>
+          <p style={{ color: "var(--t2)", marginBottom: "24px" }}>
+            Maaf, artikel dengan judul atau tautan ini belum tersedia atau sudah tidak dipublikasikan.
+          </p>
+          <Link href="/blog" className="btn or">
+            Kembali ke Daftar Blog
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main>
@@ -64,6 +125,43 @@ export default function DetailBlogPage() {
 
       {/* Kontainer Lebar Khusus Blog (Maks. 1100 px) */}
       <div className="wb">
+        {/* Banner Error jika ada kendala database */}
+        {loadError && (
+          <div
+            style={{
+              background: "#FEF2F2",
+              border: "1px solid #FCA5A5",
+              borderRadius: "10px",
+              padding: "12px 16px",
+              marginBottom: "16px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              color: "#991B1B",
+              fontSize: "14px",
+            }}
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => loadData()}
+              style={{
+                background: "#EF4444",
+                color: "#fff",
+                border: "none",
+                borderRadius: "6px",
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Coba lagi
+            </button>
+          </div>
+        )}
+
         {/* Remah Roti */}
         <div className="bc">
           <Link href="/">Beranda</Link> / <Link href="/blog">Blog</Link> /{" "}
@@ -123,26 +221,28 @@ export default function DetailBlogPage() {
         </article>
 
         {/* Seksi Artikel Terkait */}
-        <section className="s">
-          <h2 style={{ marginBottom: "16px" }}>Artikel terkait</h2>
-          <div className="grid">
-            {relatedArticles.map((art, i) => (
-              <BlogCard
-                key={art.id}
-                colorIndex={i}
-                article={{
-                  id: art.id,
-                  slug: art.slug,
-                  title: art.judul,
-                  category: art.kategori,
-                  publishedDate: art.tanggal_publikasi,
-                  readingTimeMinutes: art.perkiraan_baca,
-                  summary: art.ringkasan,
-                }}
-              />
-            ))}
-          </div>
-        </section>
+        {relatedArticles.length > 0 && (
+          <section className="s">
+            <h2 style={{ marginBottom: "16px" }}>Artikel terkait</h2>
+            <div className="grid">
+              {relatedArticles.map((art, i) => (
+                <BlogCard
+                  key={art.id}
+                  colorIndex={i}
+                  article={{
+                    id: art.id,
+                    slug: art.slug,
+                    title: art.judul,
+                    category: art.kategori,
+                    publishedDate: art.tanggal_publikasi,
+                    readingTimeMinutes: art.perkiraan_baca,
+                    summary: art.ringkasan,
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

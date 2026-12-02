@@ -1,40 +1,42 @@
 "use client";
 
 // app/masuk/page.tsx
-// Halaman Masuk dengan Google simulasi sesuai prototipe reference/Run_Connect.html baris 312 dan PRD.
+// Halaman Masuk dengan Google sesuai prototipe dan PRD2.
 // Langkah 1: Pilih peran (Sebagai Mitra atau Sebagai Pengguna Lari)
 // Langkah 2: Tombol putih pil Masuk dengan Google (logo Google 4 warna)
 
 import React, { useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useAuth, UserRole } from "@/context/AuthContext";
 
 function MasukContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { login, returnUrl } = useAuth();
+  const [submitting, setSubmitting] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Cek parameter error dari URL (misal akun diblokir atau gagal otentikasi)
+  const errorParam = searchParams?.get("error");
 
   // Ambil peran default dari URL query jika ada (?role=mitra atau ?role=lari)
   const initialRole = (searchParams?.get("role") as UserRole) || null;
   const [selectedRole, setSelectedRole] = useState<UserRole | null>(initialRole);
 
-  const handleGoogleLogin = () => {
-    if (!selectedRole) return;
+  const handleGoogleLogin = async () => {
+    if (!selectedRole || submitting) return;
+    setSubmitting(true);
+    setLoginError(null);
 
-    // Login simulasi
-    login(selectedRole);
-
-    // Cek target redirect
-    const returnTarget = searchParams?.get("return") || returnUrl;
-    if (returnTarget && returnTarget !== "/masuk" && returnTarget !== "/") {
-      router.push(returnTarget);
-    } else {
-      // Default: Mitra ke Dashboard Mitra, Pengguna Lari ke Disimpan
-      if (selectedRole === "mitra") {
-        router.push("/mitra");
-      } else {
-        router.push("/akun/disimpan");
+    try {
+      const returnTarget = searchParams?.get("return") || returnUrl;
+      const result = await login(selectedRole, returnTarget);
+      if (!result.success) {
+        setLoginError(result.error || "Gagal masuk dengan Google. Silakan coba lagi.");
+        setSubmitting(false);
       }
+    } catch {
+      setLoginError("Terjadi kesalahan saat membuka login Google. Silakan coba lagi.");
+      setSubmitting(false);
     }
   };
 
@@ -49,6 +51,64 @@ function MasukContent() {
 
       <div className="w">
         <section className="s narrow">
+          {/* Pesan Akun Diblokir sesuai PRD2 bagian Blokir Akun Spam */}
+          {errorParam === "diblokir" && (
+            <div
+              role="alert"
+              style={{
+                background: "#FDE7E7",
+                color: "#B3261E",
+                border: "1.5px solid #D93025",
+                borderRadius: "12px",
+                padding: "14px 18px",
+                marginBottom: "24px",
+                fontSize: "15px",
+                fontWeight: 600,
+                lineHeight: 1.5,
+              }}
+            >
+              Akun ini diblokir. Hubungi admin bila ini keliru.
+            </div>
+          )}
+
+          {errorParam === "gagal" && !loginError && (
+            <div
+              role="alert"
+              style={{
+                background: "#FDE7E7",
+                color: "#B3261E",
+                border: "1.5px solid #D93025",
+                borderRadius: "12px",
+                padding: "14px 18px",
+                marginBottom: "24px",
+                fontSize: "15px",
+                fontWeight: 600,
+                lineHeight: 1.5,
+              }}
+            >
+              Gagal masuk dengan Google. Silakan coba beberapa saat lagi.
+            </div>
+          )}
+
+          {loginError && (
+            <div
+              role="alert"
+              style={{
+                background: "#FDE7E7",
+                color: "#B3261E",
+                border: "1.5px solid #D93025",
+                borderRadius: "12px",
+                padding: "14px 18px",
+                marginBottom: "24px",
+                fontSize: "15px",
+                fontWeight: 600,
+                lineHeight: 1.5,
+              }}
+            >
+              {loginError}
+            </div>
+          )}
+
           {/* Langkah 1: Pilih Peran */}
           <h2 style={{ marginBottom: "6px" }}>1. Pilih peran</h2>
           <p className="mut" style={{ marginTop: 0 }}>
@@ -89,6 +149,8 @@ function MasukContent() {
                 type="button"
                 className="btn gg"
                 onClick={handleGoogleLogin}
+                disabled={submitting}
+                style={{ opacity: submitting ? 0.7 : 1, cursor: submitting ? "not-allowed" : "pointer" }}
               >
                 <svg
                   viewBox="0 0 48 48"
@@ -113,7 +175,7 @@ function MasukContent() {
                     d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.500-5.800c-2.100 1.400-4.800 2.300-8.400 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48z"
                   />
                 </svg>
-                Masuk dengan Google
+                {submitting ? "Menghubungkan ke Google..." : "Masuk dengan Google"}
               </button>
             </div>
           )}

@@ -333,16 +333,30 @@ nav .w {
   color: var(--g0);
 }
 
-.dd a.lo {
+.dd a.lo,
+.dd button.lo,
+.dd .lo {
   background: #D93025;
   color: #fff;
-  justify-content: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-top: 8px;
   border-radius: 10px;
-  padding: 10px;
+  padding: 10px 14px;
+  width: 100%;
+  border: 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+  text-align: left;
 }
 
-.dd a.lo:hover {
+.dd a.lo:hover,
+.dd button.lo:hover,
+.dd .lo:hover {
   background: #B3261E;
   color: #fff;
 }
@@ -478,15 +492,32 @@ nav .w {
   margin-top: 12px;
 }
 
-#panel a.lo {
+#panel a.lo,
+#panel button.lo,
+#panel .lo {
   background: #D93025;
   color: #fff;
-  margin-top: 8px;
+  margin-top: 12px;
   border-radius: 10px;
-  padding: 10px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+  text-align: left;
+}
+
+#panel a.lo:hover,
+#panel button.lo:hover,
+#panel .lo:hover {
+  background: #B3261E;
+  color: #fff;
 }
 
 #panel svg {
@@ -1454,6 +1485,69 @@ footer small {
   color: var(--b1);
 }
 
+/* Form Usulan Website & Layout FAQ Beranda */
+.mailc {
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: var(--sh);
+  padding: 22px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.mailc h2 {
+  margin-bottom: 12px;
+}
+.mrow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ln);
+}
+.mrow b {
+  min-width: 64px;
+  color: var(--tx2);
+  font-weight: 500;
+}
+.mrow input {
+  border: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  flex: 1;
+  border-radius: 0;
+  outline: 0;
+}
+.mailc textarea {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  padding: 12px 0;
+  font: inherit;
+  background: none;
+  color: var(--tx);
+  resize: vertical;
+  min-height: 180px;
+}
+.faqrow {
+  display: grid;
+  gap: 28px;
+}
+@media (min-width: 1024px) {
+  .faqrow {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .faqrow .faq {
+    max-width: none;
+    margin: 0;
+  }
+  .faqrow .mailc {
+    max-width: none;
+    margin: 0;
+  }
+}
+
 /* ===== Kalender Event ===== */
 .cal {
   background: var(--card);
@@ -1608,6 +1702,11 @@ footer small {
 .mv {
   padding-left: 20px;
   margin: 6px 0;
+  list-style: disc;
+}
+
+ol.mv {
+  list-style: decimal;
 }
 
 .mv li {
@@ -1687,6 +1786,13 @@ footer small {
 
 .map .leaflet-container {
   z-index: 1;
+}
+
+.leaflet-attribution-flag {
+  display: inline !important;
+  width: 1em !important;
+  height: 0.6669em !important;
+  vertical-align: baseline !important;
 }
 
 @media (min-width: 1024px) {
@@ -1847,7 +1953,8 @@ footer small {
 
 .dc ul {
   margin: 6px 0;
-  padding-left: 20px;
+  padding-left: 18px;
+  list-style: disc;
 }
 
 /* Custom Pin Leaflet */

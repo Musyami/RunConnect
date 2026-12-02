@@ -3,6 +3,7 @@ import "./globals.css";
 import SplashScreen from "@/components/SplashScreen";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import PageTracker from "@/components/PageTracker";
 import { AuthProvider } from "@/context/AuthContext";
 
 // Judul tab browser selalu "Run Connect" (aturan AGENTS.md)
@@ -26,6 +27,8 @@ export default function RootLayout({
       </head>
       <body>
         <AuthProvider>
+          {/* Pelacakan kunjungan halaman anonim (sekali per halaman per sesi) */}
+          <PageTracker />
           {/* Splash screen: tampil 5 detik, sekali per sesi browser */}
           <SplashScreen />
           {/* Navbar global */}

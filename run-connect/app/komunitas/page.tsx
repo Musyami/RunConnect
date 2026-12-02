@@ -1,14 +1,16 @@
 "use client";
 
 // app/komunitas/page.tsx
-// Halaman Direktori Komunitas Lari sesuai prototipe reference/Run_Connect.html baris 304 dan PRD.
-// Menyajikan banner carousel, pencarian nama komunitas, satu filter Area, dan grid kartu komunitas.
+// Halaman Direktori Komunitas Lari sesuai spesifikasi PRD2 dan prototipe reference/Run_Connect.html.
+// Membaca data komunitas berstatus 'dipublikasikan' dari database Supabase.
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import BannerCarousel from "@/components/BannerCarousel";
 import KomunitasCard from "@/components/KomunitasCard";
 import { EmptyState } from "@/components/StateDisplay";
-import { sampleKomunitas, sampleBanners } from "@/data";
+import { fetchPublishedKomunitas } from "@/lib/supabase/queries";
+import { KomunitasData, sampleKomunitas, sampleBanners } from "@/data";
+import { trackFilter } from "@/lib/track";
 
 const AREA_OPTIONS = [
   "Semua area",
@@ -22,10 +24,46 @@ const AREA_OPTIONS = [
 export default function KomunitasPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedArea, setSelectedArea] = useState("Semua area");
+  const [komunitasList, setKomunitasList] = useState<KomunitasData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+
+    try {
+      const data = await fetchPublishedKomunitas();
+      if (data && data.length > 0) {
+        setKomunitasList(data);
+      } else {
+        setKomunitasList(sampleKomunitas);
+      }
+    } catch {
+      setLoadError(true);
+      setKomunitasList(sampleKomunitas);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Catat pemakaian pencarian nama komunitas setelah pengguna berhenti mengetik 800 ms
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    const timer = setTimeout(() => {
+      trackFilter("/komunitas", "cari", q);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Filter komunitas berdasarkan nama dan area
   const filteredKomunitas = useMemo(() => {
-    return sampleKomunitas.filter((k) => {
+    return komunitasList.filter((k) => {
       // Filter Area
       if (selectedArea !== "Semua area" && k.area !== selectedArea) {
         return false;
@@ -39,7 +77,7 @@ export default function KomunitasPage() {
       }
       return true;
     });
-  }, [searchQuery, selectedArea]);
+  }, [komunitasList, searchQuery, selectedArea]);
 
   return (
     <main>
@@ -50,6 +88,33 @@ export default function KomunitasPage() {
         <section className="s">
           <h2 style={{ marginBottom: "12px" }}>Komunitas Lari</h2>
 
+          {/* Banner Galat bila gagal hubungi database */}
+          {loadError && (
+            <div
+              style={{
+                background: "#FDE7E7",
+                color: "#B3261E",
+                padding: "10px 16px",
+                borderRadius: "10px",
+                fontSize: "14px",
+                marginBottom: "16px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Gagal memuat dari database. Menampilkan data cadangan.</span>
+              <button
+                type="button"
+                className="btn sm"
+                style={{ background: "#B3261E" }}
+                onClick={loadData}
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
           {/* Bar Pencarian Nama & Satu Filter Area */}
           <div className="bar">
             <input
@@ -59,13 +124,16 @@ export default function KomunitasPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Cari nama komunitas"
-              style={{ flex: "1", minWidth: "200px" }}
             />
+
             <select
-              className="in"
+              className="se"
               value={selectedArea}
-              onChange={(e) => setSelectedArea(e.target.value)}
-              aria-label="Pilih area"
+              onChange={(e) => {
+                setSelectedArea(e.target.value);
+                trackFilter("/komunitas", "area", e.target.value);
+              }}
+              aria-label="Filter area komunitas"
             >
               {AREA_OPTIONS.map((area) => (
                 <option key={area} value={area}>
@@ -75,30 +143,32 @@ export default function KomunitasPage() {
             </select>
           </div>
 
-          {/* Grid Kartu Komunitas */}
-          {filteredKomunitas.length > 0 ? (
+          {/* Keadaan Memuat, Kosong, atau Grid Komunitas */}
+          {loading ? (
+            <div className="empty">Memuat daftar komunitas...</div>
+          ) : filteredKomunitas.length > 0 ? (
             <div className="grid">
-              {filteredKomunitas.map((kom, i) => (
+              {filteredKomunitas.map((k, i) => (
                 <KomunitasCard
-                  key={kom.id}
+                  key={k.id}
                   colorIndex={i}
                   komunitas={{
-                    id: kom.id,
-                    slug: kom.slug,
-                    name: kom.nama,
-                    area: kom.area,
-                    kecamatan: kom.kecamatan,
-                    memberCount: kom.jumlah_anggota,
-                    membershipType: kom.keanggotaan,
-                    description: kom.deskripsi,
+                    id: k.id,
+                    slug: k.slug,
+                    name: k.nama,
+                    area: k.area,
+                    kecamatan: k.kecamatan,
+                    memberCount: k.jumlah_anggota,
+                    membershipType: k.keanggotaan,
+                    description: k.deskripsi,
                   }}
                 />
               ))}
             </div>
           ) : (
             <EmptyState
-              title="Tidak ada komunitas yang cocok"
-              message="Coba ubah kata kunci pencarian atau ganti pilihan area."
+              title="Tidak ada komunitas ditemukan"
+              message="Coba ubah kata kunci pencarian atau pilih area lain di Surabaya."
               actionText="Reset Pencarian"
               onAction={() => {
                 setSearchQuery("");

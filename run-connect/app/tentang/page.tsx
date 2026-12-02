@@ -6,21 +6,12 @@
 // tujuan, visi misi, tim pengembang mahasiswa SI ITS, kontak tombol sosial berlogo,
 // serta CTA Daftarkan kegiatanmu.
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import SocialButton from "@/components/SocialButton";
 import { sampleTeam } from "@/data";
 
 export default function TentangPage() {
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
-  };
-
   const sections = [
     {
       title: "Mengapa kami ada",
@@ -42,13 +33,6 @@ export default function TentangPage() {
 
   return (
     <main>
-      {/* Toast Notifikasi */}
-      {toastMessage && (
-        <div className="toast" role="status" aria-live="polite">
-          {toastMessage}
-        </div>
-      )}
-
       {/* Header Halaman Sederhana (Gradasi Biru tanpa carousel) */}
       <div className="pg">
         <div className="w">
@@ -129,17 +113,12 @@ export default function TentangPage() {
             <SocialButton
               type="ig"
               text="Instagram"
-              onClick={() => showToast("Akun resmi diisi sebelum tayang")}
-            />
-            <SocialButton
-              type="wa"
-              text="WhatsApp"
-              onClick={() => showToast("Akun resmi diisi sebelum tayang")}
+              href="https://www.instagram.com/runconnectsi"
             />
             <SocialButton
               type="ml"
               text="Email tim"
-              onClick={() => showToast("Email resmi diisi sebelum tayang")}
+              href="mailto:runconnect.id@gmail.com"
             />
           </div>
 

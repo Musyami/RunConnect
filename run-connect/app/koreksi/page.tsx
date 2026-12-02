@@ -6,9 +6,11 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { AuthGate, SubmissionDone } from "@/components/FormComponents";
+import { createUsulan } from "@/lib/actions/usulan";
 
 export default function KoreksiPage() {
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [bagianSalah, setBagianSalah] = useState("");
@@ -32,7 +34,7 @@ export default function KoreksiPage() {
     }, 2500);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
 
@@ -41,8 +43,27 @@ export default function KoreksiPage() {
       return;
     }
 
-    setIsSubmitted(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setIsSubmitting(true);
+
+    try {
+      const res = await createUsulan({
+        jenis: "koreksi_data",
+        subjek: `Koreksi Data: ${bagianSalah}`,
+        isi: `Bagian yang salah: ${bagianSalah}\n\nIsi yang benar:\n${isiBenar}${catatan ? `\n\nCatatan tambahan:\n${catatan}` : ""}`,
+        bagian: [bagianSalah],
+      });
+
+      if (res.success) {
+        setIsSubmitted(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        showToast(res.error || "Gagal mengirim koreksi.");
+      }
+    } catch {
+      showToast("Terjadi kendala jaringan saat mengirim koreksi.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -126,8 +147,8 @@ export default function KoreksiPage() {
                     <Link className="btn out" href="/mitra/submission">
                       Kembali
                     </Link>
-                    <button type="submit" className="btn">
-                      Kirim untuk Review
+                    <button type="submit" className="btn" disabled={isSubmitting}>
+                      {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
                     </button>
                   </div>
                 </form>
