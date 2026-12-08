@@ -2,50 +2,106 @@
 
 // components/LokasiChoiceForm.tsx
 // Komponen pilihan dua kartu untuk Lokasi Lari (Ajukan Lokasi Lari atau Sarankan Perubahan)
-// Dipakai di /daftar/lokasi dan /akun/submit sesuai prototipe Run_Connect.html baris 282
+// Dipakai di /daftar/lokasi dan /akun/submit sesuai PRD3 & prototipe.
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { SubmissionDone, PoinListInput } from "@/components/FormComponents";
-import ImageUploader from "@/components/ImageUploader";
-import { sampleTempatLari } from "@/data";
-import { createSubmission } from "@/lib/actions/submissions";
+import { useSearchParams } from "next/navigation";
+import { SubmissionDone } from "@/components/FormComponents";
+import LokasiFormFields, {
+  LOKASI_FIELD_LABELS,
+  LokasiFormValue,
+  createEmptyLokasiForm,
+  normalizeLokasiFormFromRecord,
+  validateLokasiForm,
+} from "@/components/LokasiFormFields";
+import { TempatLariData } from "@/data";
+import { fetchPublishedTempatLari } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/client";
+import { createSubmission, updateSubmission } from "@/lib/actions/submissions";
 import { createUsulan } from "@/lib/actions/usulan";
 
 interface LokasiChoiceFormProps {
   backHref?: string;
 }
 
-export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormProps) {
-  const [selectedChoice, setSelectedChoice] = useState<"lokasi" | "saran">("lokasi");
+function formatMissingFieldsToast(labels: string[]): string {
+  const shown = labels.slice(0, 3).join(", ");
+  const extra = labels.length > 3 ? `, dan ${labels.length - 3} lainnya` : "";
+  return `Periksa isian: ${shown}${extra}.`;
+}
+
+function LokasiChoiceFormContent({ backHref = "/" }: LokasiChoiceFormProps) {
+  const searchParams = useSearchParams();
+  const editId = searchParams?.get("edit");
+
+  const [selectedChoice, setSelectedChoice] = useState<"lokasi" | "saran">(
+    "lokasi"
+  );
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [publishedPlaces, setPublishedPlaces] = useState<TempatLariData[]>([]);
 
   // State Formulir Ajukan Lokasi
-  const [nama, setNama] = useState("");
-  const [alamat, setAlamat] = useState("");
-  const [mapsUrl, setMapsUrl] = useState("");
-  const [fotoUrl, setFotoUrl] = useState("");
-  const [jamBuka, setJamBuka] = useState("");
-  const [jamTutup, setJamTutup] = useState("");
-  const [keramaian, setKeramaian] = useState("");
-  const [area, setArea] = useState("");
-  const [kecamatan, setKecamatan] = useState("");
-  const [kabupaten, setKabupaten] = useState("");
-  const [parkirTipe, setParkirTipe] = useState<"Gratis" | "Berbayar" | "">("");
-  const [parkirTarif, setParkirTarif] = useState("");
-  const [parkirStnk, setParkirStnk] = useState("");
-  const [fasilitas, setFasilitas] = useState<string[]>([]);
-  const [catatan, setCatatan] = useState("");
+  const [lokasiValue, setLokasiValue] = useState<LokasiFormValue>(() =>
+    createEmptyLokasiForm()
+  );
   const [showLokasiErrors, setShowLokasiErrors] = useState(false);
+  const [lokasiServerErrors, setLokasiServerErrors] = useState<
+    Record<string, string>
+  >({});
 
   // State Formulir Sarankan Perubahan
-  const [saranTempat, setSaranTempat] = useState(sampleTempatLari[0]?.nama || "Taman Bungkul");
+  const [saranTempat, setSaranTempat] = useState("");
   const [saranParts, setSaranParts] = useState<string[]>([]);
   const [saranPenjelasan, setSaranPenjelasan] = useState("");
   const [saranBukti, setSaranBukti] = useState("");
   const [showSaranErrors, setShowSaranErrors] = useState(false);
+  const [saranServerErrors, setSaranServerErrors] = useState<
+    Record<string, string>
+  >({});
+
+  // Ambil daftar tempat lari nyata dari Supabase untuk dropdown Sarankan Perubahan
+  useEffect(() => {
+    let active = true;
+    fetchPublishedTempatLari()
+      .then((rows) => {
+        if (!active) return;
+        setPublishedPlaces(rows || []);
+        if (rows && rows.length > 0) {
+          setSaranTempat((prev) => prev || rows[0].nama);
+        }
+      })
+      .catch(() => {
+        if (active) setPublishedPlaces([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Muat data jika mode edit pengajuan (?edit=ID)
+  useEffect(() => {
+    if (!editId) return;
+    setSelectedChoice("lokasi");
+    const fetchExisting = async () => {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("submissions")
+        .select("data")
+        .eq("id", Number(editId))
+        .single();
+
+      if (error || !data?.data) return;
+      const normalized = normalizeLokasiFormFromRecord(
+        data.data as Record<string, unknown>
+      );
+      setLokasiValue(normalized);
+    };
+
+    void fetchExisting();
+  }, [editId]);
 
   const saranOptions = [
     "Nama",
@@ -62,7 +118,7 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 2500);
+    }, 3500);
   };
 
   const toggleSaranPart = (item: string) => {
@@ -73,58 +129,69 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
     }
   };
 
+  const scrollToField = (key: string | null) => {
+    if (!key) return;
+    setTimeout(() => {
+      const target = document.querySelector(`[data-field="${key}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 30);
+  };
+
+  const clientLokasiValidation = validateLokasiForm(lokasiValue, "lari");
+  const combinedLokasiErrors = showLokasiErrors
+    ? { ...lokasiServerErrors, ...clientLokasiValidation.errors }
+    : lokasiServerErrors;
+
   const handleLokasiSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowLokasiErrors(true);
+    setLokasiServerErrors({});
 
-    const isParkirValid =
-      parkirTipe === "Gratis" ||
-      (parkirTipe === "Berbayar" && parkirTarif.trim() !== "" && parkirStnk !== "");
-
-    const isBasicValid =
-      nama.trim() !== "" &&
-      alamat.trim() !== "" &&
-      mapsUrl.trim() !== "" &&
-      fotoUrl !== "" &&
-      jamBuka !== "" &&
-      jamTutup !== "" &&
-      keramaian !== "" &&
-      area !== "" &&
-      (kecamatan.trim() !== "" || kabupaten.trim() !== "") &&
-      isParkirValid &&
-      fasilitas.length > 0;
-
-    if (!isBasicValid) {
-      showToast("Lengkapi kolom yang wajib diisi");
+    const validation = validateLokasiForm(lokasiValue, "lari");
+    if (validation.firstKey) {
+      showToast(formatMissingFieldsToast(validation.fieldLabels));
+      scrollToField(validation.firstKey);
       return;
     }
 
     setIsSubmitting(true);
 
+    const payload = {
+      nama: lokasiValue.nama,
+      alamat: lokasiValue.alamat,
+      mapsUrl: lokasiValue.link_maps,
+      foto: lokasiValue.foto,
+      jam_buka_mingguan: lokasiValue.jam_buka_mingguan,
+      keramaian_jadwal: lokasiValue.keramaian_jadwal,
+      area: lokasiValue.area,
+      kecamatan: lokasiValue.kecamatan,
+      kabupaten: lokasiValue.kabupaten,
+      parkir_list: lokasiValue.parkir_list,
+      fasilitas: lokasiValue.fasilitas,
+      catatan: lokasiValue.catatan,
+    };
+
     try {
-      const res = await createSubmission("lokasi", {
-        nama,
-        alamat,
-        mapsUrl,
-        foto: fotoUrl,
-        jamBuka,
-        jamTutup,
-        keramaian,
-        area,
-        kecamatan,
-        kabupaten: kabupaten || "Kota Surabaya",
-        parkirTipe,
-        parkirTarif: Number(parkirTarif) || 0,
-        parkirStnk: parkirStnk === "Ya, perlu STNK",
-        fasilitas,
-        catatan,
-      });
+      const res = editId
+        ? await updateSubmission(Number(editId), payload)
+        : await createSubmission("lokasi", payload);
 
       if (res.success) {
         setIsSubmitted(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
-        showToast(res.error || "Gagal mengirim pengajuan.");
+        if (res.fieldErrors) {
+          setLokasiServerErrors(res.fieldErrors);
+          const labels = Object.keys(res.fieldErrors).map(
+            (k) => LOKASI_FIELD_LABELS[k] || k
+          );
+          showToast(formatMissingFieldsToast(labels));
+          scrollToField(Object.keys(res.fieldErrors)[0]);
+        } else {
+          showToast(res.error || "Gagal mengirim pengajuan.");
+        }
       }
     } catch (err: unknown) {
       console.error("Gagal submit lokasi:", err);
@@ -134,12 +201,42 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
     }
   };
 
+  const getSaranClientErrors = () => {
+    const errs: Record<string, string> = {};
+    if (saranParts.length === 0) {
+      errs.bagian = "Bagian yang perlu diubah wajib dipilih minimal satu.";
+    }
+    const cleanIsi = saranPenjelasan.trim();
+    if (!cleanIsi) {
+      errs.isi = "Penjelasan perubahan wajib diisi.";
+    } else if (cleanIsi.length < 5) {
+      errs.isi = "Penjelasan perubahan minimal 5 karakter.";
+    }
+    const cleanBukti = saranBukti.trim();
+    if (cleanBukti && !cleanBukti.toLowerCase().startsWith("https://")) {
+      errs.bukti = "Bukti tautan wajib berawalan https://.";
+    }
+    return errs;
+  };
+
+  const activeSaranErrors = showSaranErrors
+    ? { ...saranServerErrors, ...getSaranClientErrors() }
+    : saranServerErrors;
+
   const handleSaranSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowSaranErrors(true);
+    setSaranServerErrors({});
 
-    if (saranParts.length === 0 || !saranPenjelasan.trim()) {
-      showToast("Lengkapi kolom yang wajib diisi");
+    const errs = getSaranClientErrors();
+    const errKeys = Object.keys(errs);
+    if (errKeys.length > 0) {
+      const labelsMap: Record<string, string> = {
+        bagian: "Bagian yang perlu diubah",
+        isi: "Penjelasan perubahan",
+        bukti: "Bukti",
+      };
+      showToast(formatMissingFieldsToast(errKeys.map((k) => labelsMap[k] || k)));
       return;
     }
 
@@ -159,6 +256,7 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
         setIsSubmitted(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
+        if (res.fieldErrors) setSaranServerErrors(res.fieldErrors);
         showToast(res.error || "Gagal mengirim saran perubahan.");
       }
     } catch (err: unknown) {
@@ -209,229 +307,28 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
       ) : selectedChoice === "lokasi" ? (
         /* Formulir Ajukan Lokasi Lari */
         <div className="box">
-          <h2 style={{ fontSize: "20px", marginBottom: "16px" }}>Lokasi Lari</h2>
+          <h2 style={{ fontSize: "20px", marginBottom: "16px" }}>
+            Lokasi Lari
+          </h2>
 
           <form onSubmit={handleLokasiSubmit} noValidate>
-            {/* Nama Tempat */}
-            <div className="fg">
-              <label>Nama Tempat *</label>
-              <input
-                type="text"
-                placeholder="Mis. Taman Flora Bratang"
-                value={nama}
-                onChange={(e) => setNama(e.target.value)}
-              />
-              {showLokasiErrors && !nama.trim() && (
-                <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Alamat Lengkap */}
-            <div className="fg">
-              <label>Alamat Lengkap *</label>
-              <input
-                type="text"
-                placeholder="Jl. Raya Manyar No. 80"
-                value={alamat}
-                onChange={(e) => setAlamat(e.target.value)}
-              />
-              {showLokasiErrors && !alamat.trim() && (
-                <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Link Google Maps */}
-            <div className="fg">
-              <label>Link Google Maps *</label>
-              <input
-                type="url"
-                placeholder="https://maps.google.com/..."
-                value={mapsUrl}
-                onChange={(e) => setMapsUrl(e.target.value)}
-              />
-              {showLokasiErrors && !mapsUrl.trim() && (
-                <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Foto Tempat */}
-            <ImageUploader
-              label="Foto Tempat"
-              folder="venue-photos"
-              aspectHint="disarankan rasio 4:3"
-              required={true}
-              valueUrl={fotoUrl}
-              onUploaded={(url) => setFotoUrl(url)}
-              error={showLokasiErrors && !fotoUrl}
+            <LokasiFormFields
+              mode="lari"
+              value={lokasiValue}
+              onChange={setLokasiValue}
+              errors={combinedLokasiErrors}
+              showErrors={showLokasiErrors}
             />
 
-            {/* Jam Buka dan Jam Tutup */}
-            <div className="fg">
-              <label>Jam Buka dan Jam Tutup *</label>
-              <div className="fx">
-                <input
-                  type="time"
-                  value={jamBuka}
-                  onChange={(e) => setJamBuka(e.target.value)}
-                />
-                <input
-                  type="time"
-                  value={jamTutup}
-                  onChange={(e) => setJamTutup(e.target.value)}
-                />
-              </div>
-              {showLokasiErrors && (!jamBuka || !jamTutup) && (
-                <div className="err" style={{ display: "block" }}>
-                  Jam buka dan tutup wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Tingkat Keramaian */}
-            <div className="fg">
-              <label>Tingkat Keramaian *</label>
-              <select
-                value={keramaian}
-                onChange={(e) => setKeramaian(e.target.value)}
-              >
-                <option value="">Pilih…</option>
-                <option value="Sepi">Sepi</option>
-                <option value="Sedang">Sedang</option>
-                <option value="Ramai">Ramai</option>
-              </select>
-              {showLokasiErrors && !keramaian && (
-                <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Area */}
-            <div className="fg">
-              <label>Area *</label>
-              <select value={area} onChange={(e) => setArea(e.target.value)}>
-                <option value="">Pilih…</option>
-                <option value="Surabaya Pusat">Surabaya Pusat</option>
-                <option value="Surabaya Barat">Surabaya Barat</option>
-                <option value="Surabaya Timur">Surabaya Timur</option>
-                <option value="Surabaya Utara">Surabaya Utara</option>
-                <option value="Surabaya Selatan">Surabaya Selatan</option>
-              </select>
-              {showLokasiErrors && !area && (
-                <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
-                </div>
-              )}
-            </div>
-
-            {/* Wilayah */}
-            <div className="fg">
-              <label>Wilayah (kecamatan dan/atau kabupaten/kota) *</label>
-              <div className="two">
-                <input
-                  type="text"
-                  placeholder="Kecamatan"
-                  value={kecamatan}
-                  onChange={(e) => setKecamatan(e.target.value)}
-                />
-                <input
-                  type="text"
-                  placeholder="Kabupaten/Kota"
-                  value={kabupaten}
-                  onChange={(e) => setKabupaten(e.target.value)}
-                />
-              </div>
-              {showLokasiErrors && !kecamatan.trim() && !kabupaten.trim() && (
-                <div className="err" style={{ display: "block" }}>
-                  Isi minimal salah satu (kecamatan atau kabupaten/kota).
-                </div>
-              )}
-            </div>
-
-            {/* Parkir */}
-            <div className="fg">
-              <label>Parkir *</label>
-              <div className="mc">
-                <button
-                  type="button"
-                  className={`chip ${parkirTipe === "Gratis" ? "on" : ""}`}
-                  onClick={() => setParkirTipe("Gratis")}
-                >
-                  Gratis
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${parkirTipe === "Berbayar" ? "on" : ""}`}
-                  onClick={() => setParkirTipe("Berbayar")}
-                >
-                  Berbayar
-                </button>
-              </div>
-
-              {parkirTipe === "Berbayar" && (
-                <div className="two" style={{ marginTop: "8px" }}>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Tarif (Rp)"
-                    value={parkirTarif}
-                    onChange={(e) => setParkirTarif(e.target.value)}
-                  />
-                  <select
-                    value={parkirStnk}
-                    onChange={(e) => setParkirStnk(e.target.value)}
-                  >
-                    <option value="">Perlu STNK?</option>
-                    <option value="Ya, perlu STNK">Ya, perlu STNK</option>
-                    <option value="Tidak perlu STNK">Tidak perlu STNK</option>
-                  </select>
-                </div>
-              )}
-              {showLokasiErrors && !parkirTipe && (
-                <div className="err" style={{ display: "block" }}>
-                  Pilih salah satu tipe parkir.
-                </div>
-              )}
-            </div>
-
-            {/* Fasilitas */}
-            <div className="fg">
-              <label>Fasilitas *</label>
-              <PoinListInput
-                placeholder="Mis. Toilet, Musala, Air minum"
-                items={fasilitas}
-                onChange={setFasilitas}
-              />
-              {showLokasiErrors && fasilitas.length === 0 && (
-                <div className="err" style={{ display: "block" }}>
-                  Tambahkan minimal 1 fasilitas.
-                </div>
-              )}
-            </div>
-
-            {/* Catatan (opsional) */}
-            <div className="fg">
-              <label>Catatan (opsional)</label>
-              <input
-                type="text"
-                placeholder="Mis. Ramai saat sore hari"
-                value={catatan}
-                onChange={(e) => setCatatan(e.target.value)}
-              />
-            </div>
-
-            {/* Bar Tombol Aksi */}
             <div className="fbar">
               <Link href={backHref} className="btn out">
                 Kembali
               </Link>
-              <button type="submit" className="btn" disabled={isSubmitting}>
+              <button
+                type="submit"
+                className="btn"
+                disabled={isSubmitting}
+              >
                 {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
               </button>
             </div>
@@ -451,12 +348,17 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
               <select
                 value={saranTempat}
                 onChange={(e) => setSaranTempat(e.target.value)}
+                disabled={publishedPlaces.length === 0}
               >
-                {sampleTempatLari.map((p) => (
-                  <option key={p.id} value={p.nama}>
-                    {p.nama}
-                  </option>
-                ))}
+                {publishedPlaces.length === 0 ? (
+                  <option value="">Belum ada tempat lari</option>
+                ) : (
+                  publishedPlaces.map((p) => (
+                    <option key={p.id} value={p.nama}>
+                      {p.nama}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -475,9 +377,9 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
                   </button>
                 ))}
               </div>
-              {showSaranErrors && saranParts.length === 0 && (
+              {activeSaranErrors.bagian && (
                 <div className="err" style={{ display: "block" }}>
-                  Pilih minimal satu bagian yang perlu diubah.
+                  {activeSaranErrors.bagian}
                 </div>
               )}
             </div>
@@ -491,9 +393,9 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
                 value={saranPenjelasan}
                 onChange={(e) => setSaranPenjelasan(e.target.value)}
               />
-              {showSaranErrors && !saranPenjelasan.trim() && (
+              {activeSaranErrors.isi && (
                 <div className="err" style={{ display: "block" }}>
-                  Kolom ini wajib diisi.
+                  {activeSaranErrors.isi}
                 </div>
               )}
             </div>
@@ -507,14 +409,22 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
                 value={saranBukti}
                 onChange={(e) => setSaranBukti(e.target.value)}
               />
+              {activeSaranErrors.bukti && (
+                <div className="err" style={{ display: "block" }}>
+                  {activeSaranErrors.bukti}
+                </div>
+              )}
             </div>
 
-            {/* Bar Tombol Aksi */}
             <div className="fbar">
               <Link href={backHref} className="btn out">
                 Kembali
               </Link>
-              <button type="submit" className="btn" disabled={isSubmitting}>
+              <button
+                type="submit"
+                className="btn"
+                disabled={isSubmitting}
+              >
                 {isSubmitting ? "Mengirim..." : "Kirim untuk Review"}
               </button>
             </div>
@@ -522,5 +432,15 @@ export default function LokasiChoiceForm({ backHref = "/" }: LokasiChoiceFormPro
         </div>
       )}
     </>
+  );
+}
+
+export default function LokasiChoiceForm({
+  backHref = "/",
+}: LokasiChoiceFormProps) {
+  return (
+    <Suspense fallback={<div className="empty">Memuat formulir...</div>}>
+      <LokasiChoiceFormContent backHref={backHref} />
+    </Suspense>
   );
 }

@@ -323,7 +323,7 @@ export default function Navbar({ user: propUser, onLogout: propLogout }: NavbarP
         aria-hidden="true"
       />
 
-      {/* Panel Navigasi Samping HP */}
+      {/* Panel Navigasi Samping HP & Tablet (samakan persis dengan sidebar admin) */}
       <aside
         id="panel"
         className={mobileOpen ? "open" : ""}
@@ -337,131 +337,210 @@ export default function Navbar({ user: propUser, onLogout: propLogout }: NavbarP
         >
           ✕
         </button>
-        <div style={{ clear: "both" }} />
 
-        {/* Menu Beranda */}
-        <Link href="/" className="l">
-          Beranda
-        </Link>
-
-        {/* Menu Event */}
-        <details>
-          <summary>Event ▾</summary>
+        <div className="pbrand">
+          <span className="lgl">
+            <Image
+              src="/brand/run-connect-logo.svg"
+              alt="Run Connect"
+              width={40}
+              height={40}
+            />
+          </span>
           <div>
-            <Link href="/event">Semua Event</Link>
-            <Link href="/event/minggu-ini">Minggu Ini</Link>
-            <Link href="/event/bulan-ini">Bulan Ini</Link>
-            <Link href="/event/kalender/2026">Kalender 2026</Link>
-            <Link href="/event/kalender/2027">Kalender 2027</Link>
+            <b>Run Connect</b>
+            <small>
+              {user ? user.email : "Event, komunitas, dan tempat lari"}
+            </small>
           </div>
-        </details>
+        </div>
 
-        {/* Menu Direktori */}
-        <details>
-          <summary>Direktori ▾</summary>
-          <div>
-            <Link href="/komunitas">Komunitas Lari</Link>
-            <Link href="/tempat-lari">Tempat Lari</Link>
-          </div>
-        </details>
+        <div className="pmenu">
+          {/* Menu Beranda */}
+          <Link href="/" className={isBerandaActive ? "on" : ""}>
+            Beranda
+          </Link>
 
-        {/* Menu Blog */}
-        <Link href="/blog" className="l">
-          Blog
-        </Link>
+          {/* Menu Event */}
+          <details open={isEventActive}>
+            <summary>Event ▾</summary>
+            <Link href="/event" className={pathname === "/event" ? "on" : ""}>
+              Semua Event
+            </Link>
+            <Link
+              href="/event/minggu-ini"
+              className={pathname === "/event/minggu-ini" ? "on" : ""}
+            >
+              Minggu Ini
+            </Link>
+            <Link
+              href="/event/bulan-ini"
+              className={pathname === "/event/bulan-ini" ? "on" : ""}
+            >
+              Bulan Ini
+            </Link>
+            <Link
+              href="/event/kalender/2026"
+              className={pathname === "/event/kalender/2026" ? "on" : ""}
+            >
+              Kalender 2026
+            </Link>
+            <Link
+              href="/event/kalender/2027"
+              className={pathname === "/event/kalender/2027" ? "on" : ""}
+            >
+              Kalender 2027
+            </Link>
+          </details>
 
-        {/* Menu Tentang */}
-        <Link href="/tentang" className="l">
-          Tentang
-        </Link>
+          {/* Menu Direktori */}
+          <details open={isDirektoriActive}>
+            <summary>Direktori ▾</summary>
+            <Link
+              href="/komunitas"
+              className={pathname.startsWith("/komunitas") ? "on" : ""}
+            >
+              Komunitas Lari
+            </Link>
+            <Link
+              href="/tempat-lari"
+              className={pathname.startsWith("/tempat-lari") ? "on" : ""}
+            >
+              Tempat Lari
+            </Link>
+          </details>
 
-        {/* Menu Daftarkan */}
-        <details>
-          <summary>+ Daftarkan ▾</summary>
-          <div>
-            <Link href="/daftar/event">Event Lari</Link>
-            <Link href="/daftar/komunitas">Komunitas Lari</Link>
-            <Link href="/daftar/lokasi">Lokasi Lari</Link>
-          </div>
-        </details>
+          {/* Menu Blog */}
+          <Link href="/blog" className={isBlogActive ? "on" : ""}>
+            Blog
+          </Link>
 
-        {/* Bagian Akun / Masuk di HP */}
-        {user ? (
-          <>
-            <details open style={{ marginTop: "12px" }}>
-              <summary>{user.name}</summary>
-              <div className="pf">
-                <span className="av" style={{ overflow: "hidden", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                  {user.avatarUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={user.avatarUrl}
-                      alt={user.name}
-                      referrerPolicy="no-referrer"
-                      style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
-                    />
-                  ) : (
-                    initial
-                  )}
-                </span>
-                <div>
-                  <b>{user.name}</b>
-                  <small>{user.email}</small>
-                  <small>
-                    {user.isAdmin ? "Admin • " : ""}
-                    {user.role === "mitra" ? "Mitra" : "Pengguna Lari"}
-                  </small>
-                </div>
-              </div>
-              {/* Menu Admin jika akun is_admin aktif */}
+          {/* Menu Tentang */}
+          <Link href="/tentang" className={isTentangActive ? "on" : ""}>
+            Tentang
+          </Link>
+
+          {/* Menu Daftarkan */}
+          <details open={pathname.startsWith("/daftar")}>
+            <summary>+ Daftarkan ▾</summary>
+            <Link
+              href="/daftar/event"
+              className={pathname === "/daftar/event" ? "on" : ""}
+            >
+              Event Lari
+            </Link>
+            <Link
+              href="/daftar/komunitas"
+              className={pathname === "/daftar/komunitas" ? "on" : ""}
+            >
+              Komunitas Lari
+            </Link>
+            <Link
+              href="/daftar/lokasi"
+              className={pathname === "/daftar/lokasi" ? "on" : ""}
+            >
+              Lokasi Lari
+            </Link>
+          </details>
+
+          {/* Bagian Akun / Masuk */}
+          {user ? (
+            <>
+              <div className="psep" />
               {user.isAdmin && (
                 <Link
                   href="/admin"
-                  style={{
-                    fontWeight: 600,
-                    color: "var(--b1)",
-                    borderBottom: "1px dashed var(--ln)",
-                    marginBottom: "4px",
-                    paddingBottom: "8px",
-                  }}
+                  className={pathname.startsWith("/admin") ? "on" : ""}
                 >
-                  🛡️ Dashboard Admin
+                  <ShieldCheck size={20} aria-hidden="true" />
+                  Dashboard Admin
                 </Link>
               )}
               {user.role === "mitra" ? (
                 <>
-                  <Link href="/mitra">Dashboard Mitra</Link>
-                  <Link href="/mitra/submit">Submit</Link>
-                  <Link href="/mitra/submission">Submission</Link>
-                  <Link href="/mitra/profil">Profil</Link>
+                  <Link href="/mitra" className={pathname === "/mitra" ? "on" : ""}>
+                    <LayoutDashboard size={20} aria-hidden="true" />
+                    Dashboard Mitra
+                  </Link>
+                  <Link
+                    href="/mitra/submit"
+                    className={pathname === "/mitra/submit" ? "on" : ""}
+                  >
+                    <Upload size={20} aria-hidden="true" />
+                    Submit
+                  </Link>
+                  <Link
+                    href="/mitra/submission"
+                    className={pathname === "/mitra/submission" ? "on" : ""}
+                  >
+                    <ClipboardList size={20} aria-hidden="true" />
+                    Submission
+                  </Link>
+                  <Link
+                    href="/mitra/profil"
+                    className={pathname === "/mitra/profil" ? "on" : ""}
+                  >
+                    <User size={20} aria-hidden="true" />
+                    Profil
+                  </Link>
                 </>
               ) : (
                 <>
-                  <Link href="/akun">Dashboard Pengguna Lari</Link>
-                  <Link href="/akun/submit">Submit</Link>
-                  <Link href="/akun/submission">Submission</Link>
-                  <Link href="/akun/disimpan">Disimpan</Link>
-                  <Link href="/akun/profil">Profil</Link>
+                  <Link href="/akun" className={pathname === "/akun" ? "on" : ""}>
+                    <LayoutDashboard size={20} aria-hidden="true" />
+                    Dashboard Pengguna Lari
+                  </Link>
+                  <Link
+                    href="/akun/submit"
+                    className={pathname === "/akun/submit" ? "on" : ""}
+                  >
+                    <Upload size={20} aria-hidden="true" />
+                    Submit
+                  </Link>
+                  <Link
+                    href="/akun/submission"
+                    className={pathname === "/akun/submission" ? "on" : ""}
+                  >
+                    <ClipboardList size={20} aria-hidden="true" />
+                    Submission
+                  </Link>
+                  <Link
+                    href="/akun/disimpan"
+                    className={pathname === "/akun/disimpan" ? "on" : ""}
+                  >
+                    <Bookmark size={20} aria-hidden="true" />
+                    Disimpan
+                  </Link>
+                  <Link
+                    href="/akun/profil"
+                    className={pathname === "/akun/profil" ? "on" : ""}
+                  >
+                    <User size={20} aria-hidden="true" />
+                    Profil
+                  </Link>
                 </>
               )}
-            </details>
-            <button
-              type="button"
-              className="lo l"
-              onClick={() => {
-                setMobileOpen(false);
-                if (onLogout) onLogout();
-              }}
+              <button
+                type="button"
+                className="lo"
+                onClick={() => {
+                  setMobileOpen(false);
+                  if (onLogout) onLogout();
+                }}
+              >
+                <LogOut size={20} aria-hidden="true" />
+                Keluar
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/masuk"
+              className={pathname === "/masuk" ? "on" : ""}
             >
-              <LogOut size={18} aria-hidden="true" />
-              Keluar
-            </button>
-          </>
-        ) : (
-          <Link href="/masuk" className="btn">
-            Masuk
-          </Link>
-        )}
+              Masuk
+            </Link>
+          )}
+        </div>
       </aside>
     </>
   );

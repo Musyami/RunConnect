@@ -1,8 +1,8 @@
 "use client";
 
 // app/komunitas/[slug]/page.tsx
-// Halaman Detail Komunitas sesuai prototype/Run_Connect.html baris 315-316.
-// Membaca data detail komunitas berstatus 'dipublikasikan' dari database Supabase.
+// Halaman Detail Komunitas sesuai PRD3 & prototype/Run_Connect.html.
+// Menampilkan seluruh sesi jadwal latihan per hari, jumlah anggota (termasuk 1000+), dan menyembunyikan isian yang kosong.
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -10,7 +10,15 @@ import { useParams } from "next/navigation";
 import EventCard from "@/components/EventCard";
 import SocialButton from "@/components/SocialButton";
 import { fetchKomunitasBySlug, fetchPublishedEvents } from "@/lib/supabase/queries";
-import { KomunitasData, EventData, sampleKomunitas, getSampleEvents } from "@/data";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
+import { KomunitasData, EventData } from "@/data";
+import { isEventRegistrationOpen } from "@/lib/event-utils";
+import {
+  formatSessionTime,
+  getSessionDistanceLabel,
+  getSessionPaceLabel,
+  normalizeJadwalList,
+} from "@/lib/komunitas-utils";
 
 export default function DetailKomunitasPage() {
   const params = useParams();
@@ -32,24 +40,14 @@ export default function DetailKomunitasPage() {
         fetchPublishedEvents(),
       ]);
 
-      if (singleKomunitas) {
-        setKomunitas(singleKomunitas);
-      } else {
-        const fallback =
-          sampleKomunitas.find((k) => k.slug === slug || String(k.id) === slug) ||
-          sampleKomunitas[0];
-        setKomunitas(fallback);
-      }
-
-      const eventsList = allEvents && allEvents.length > 0 ? allEvents : getSampleEvents();
-      setUpcomingEvents(eventsList.filter((e) => e.status === "buka").slice(0, 3));
+      setKomunitas(singleKomunitas || null);
+      setUpcomingEvents(
+        (allEvents || []).filter((e) => isEventRegistrationOpen(e)).slice(0, 3)
+      );
     } catch {
       setLoadError(true);
-      const fallback =
-        sampleKomunitas.find((k) => k.slug === slug || String(k.id) === slug) ||
-        sampleKomunitas[0];
-      setKomunitas(fallback);
-      setUpcomingEvents(getSampleEvents().filter((e) => e.status === "buka").slice(0, 3));
+      setKomunitas(null);
+      setUpcomingEvents([]);
     } finally {
       setLoading(false);
     }
@@ -58,6 +56,8 @@ export default function DetailKomunitasPage() {
   useEffect(() => {
     loadKomunitasData();
   }, [loadKomunitasData]);
+
+  useSupabaseRealtime(["komunitas", "events"], loadKomunitasData);
 
   if (loading) {
     return (
@@ -72,7 +72,9 @@ export default function DetailKomunitasPage() {
       <div className="w s" style={{ textAlign: "center", padding: "80px 16px" }}>
         <div className="empty">
           <h3>Komunitas tidak ditemukan</h3>
-          <p className="mut">Komunitas yang kamu cari mungkin belum terdaftar atau tautannya salah.</p>
+          <p className="mut">
+            Komunitas yang kamu cari mungkin belum terdaftar atau tautannya salah.
+          </p>
           <Link href="/komunitas" className="btn out" style={{ marginTop: "16px" }}>
             Kembali ke Direktori Komunitas
           </Link>
@@ -81,24 +83,22 @@ export default function DetailKomunitasPage() {
     );
   }
 
-  const formatRange = (start: string, end: string) => {
-    if (!start || start === "Fleksibel") return "Fleksibel";
-    if (!end || end === "Fleksibel" || end === start || /[–-]/.test(start)) {
-      return start;
-    }
-    return `${start}–${end}`;
-  };
+  const sessions = normalizeJadwalList(
+    komunitas as unknown as Record<string, unknown>
+  );
+  const lokasiBaris = [
+    komunitas.kecamatan ? `Kec. ${komunitas.kecamatan}` : "",
+    komunitas.area,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
-  const hariText = formatRange(komunitas.jadwal.hari_dari, komunitas.jadwal.hari_sampai);
-  const jamText = formatRange(komunitas.jadwal.jam_mulai, komunitas.jadwal.jam_selesai);
-  const lokasiBaris = komunitas.kecamatan
-    ? `📍 Kec. ${komunitas.kecamatan}, ${komunitas.area}`
-    : `📍 ${komunitas.area}`;
+  const memberText = String(komunitas.jumlah_anggota ?? "").trim();
+  const showMembers = memberText !== "" && memberText !== "0";
 
   return (
     <main>
       <div className="w">
-        {/* Banner Galat bila gagal hubungi database */}
         {loadError && (
           <div
             style={{
@@ -113,7 +113,7 @@ export default function DetailKomunitasPage() {
               alignItems: "center",
             }}
           >
-            <span>Memuat data cadangan. Gagal terhubung ke database.</span>
+            <span>Gagal terhubung ke database.</span>
             <button
               type="button"
               className="btn sm"
@@ -131,11 +131,13 @@ export default function DetailKomunitasPage() {
           <span>{komunitas.nama}</span>
         </div>
 
-        {/* Tata Letak 2 Kolom sesuai prototipe */}
+        {/* Tata Letak 2 Kolom */}
         <div className="dg">
-          {/* Kolom Kiri: Gambar besar + satu kartu putih identitas komunitas */}
+          {/* Kolom Kiri */}
           <div>
-            {komunitas.foto && (komunitas.foto.startsWith("http") || komunitas.foto.startsWith("/")) ? (
+            {komunitas.foto &&
+            (komunitas.foto.startsWith("http") ||
+              komunitas.foto.startsWith("/")) ? (
               <div
                 style={{
                   borderRadius: "16px",
@@ -163,16 +165,18 @@ export default function DetailKomunitasPage() {
               </div>
             ) : (
               <div
-                className={`im ${komunitas.foto}`}
+                className={`im ${
+                  komunitas.foto && komunitas.foto.startsWith("ph")
+                    ? komunitas.foto
+                    : "ph1"
+                }`}
                 style={{
                   borderRadius: "16px",
                   aspectRatio: "16/9",
                 }}
                 role="img"
                 aria-label={`Foto bersama ${komunitas.nama}`}
-              >
-                👥
-              </div>
+              />
             )}
 
             <div className="box" style={{ marginTop: "20px" }}>
@@ -192,86 +196,141 @@ export default function DetailKomunitasPage() {
                   }}
                   aria-hidden="true"
                 >
-                  {komunitas.logo && (komunitas.logo.startsWith("http") || komunitas.logo.startsWith("/")) ? (
+                  {komunitas.logo &&
+                  (komunitas.logo.startsWith("http") ||
+                    komunitas.logo.startsWith("/")) ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={komunitas.logo}
                       alt={komunitas.nama}
                       style={{ width: "100%", height: "100%", objectFit: "cover" }}
                     />
-                  ) : (
-                    "👟"
-                  )}
+                  ) : null}
                 </span>
                 <div>
                   <h1 style={{ fontSize: "30px" }}>{komunitas.nama}</h1>
-                  <span style={{ fontSize: "20px", fontWeight: 600 }}>
-                    {lokasiBaris}
-                  </span>
+                  {lokasiBaris && (
+                    <span style={{ fontSize: "20px", fontWeight: 600 }}>
+                      {lokasiBaris}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <p className="mut" style={{ margin: "14px 0" }}>
-                {komunitas.deskripsi}
-              </p>
+              {komunitas.deskripsi && (
+                <p className="mut" style={{ margin: "14px 0" }}>
+                  {komunitas.deskripsi}
+                </p>
+              )}
 
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                <span className="lb b">{komunitas.jumlah_anggota} anggota</span>
+              <div
+                style={{
+                  display: "flex",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                }}
+              >
+                {showMembers && (
+                  <span className="lb b">{memberText} anggota</span>
+                )}
                 <span className="lb o">
-                  {komunitas.keanggotaan === "umum" ? "Umum" : "Khusus"}
+                  {komunitas.keanggotaan === "umum"
+                    ? "Terbuka untuk umum"
+                    : "Khusus"}
                 </span>
               </div>
 
-              <p className="mut" style={{ margin: "12px 0 0" }}>
-                {komunitas.keanggotaan === "umum"
-                  ? komunitas.keanggotaan_ket || "Terbuka untuk umum: siapa pun boleh bergabung."
-                  : komunitas.keanggotaan_ket}
-              </p>
+              {(komunitas.keanggotaan === "umum" || komunitas.keanggotaan_ket) && (
+                <p className="mut" style={{ margin: "12px 0 0" }}>
+                  {komunitas.keanggotaan === "umum"
+                    ? komunitas.keanggotaan_ket ||
+                      "Terbuka untuk umum: siapa pun boleh bergabung."
+                    : komunitas.keanggotaan_ket}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Kolom Kanan: Satu kartu Jadwal latihan rutin + Kumpul + Tombol Sosial */}
+          {/* Kolom Kanan: Seluruh Sesi Jadwal Latihan & Kontak */}
           <aside className="box" style={{ alignSelf: "start" }}>
             <h3 style={{ marginBottom: "6px" }}>Jadwal latihan rutin</h3>
-            <div className="row">
-              <b>Hari</b>
-              <span>{hariText}</span>
-            </div>
-            <div className="row">
-              <b>Jam</b>
-              <span>{jamText}</span>
-            </div>
-            <div className="row">
-              <b>Jarak</b>
-              <span>{komunitas.jadwal.jarak_km}</span>
-            </div>
-            <div className="row">
-              <b>Pace</b>
-              <span>{komunitas.jadwal.pace}</span>
-            </div>
-            <div className="row">
-              <b>Kumpul</b>
-              <span>
-                {komunitas.lokasi_kumpul_alamat}
-                {komunitas.lokasi_kumpul_maps && (
-                  <>
-                    <br />
-                    <a
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      href={komunitas.lokasi_kumpul_maps}
-                    >
-                      Buka di Google Maps
-                    </a>
-                  </>
-                )}
-              </span>
-            </div>
+
+            {sessions.length > 0 ? (
+              sessions.map((s, idx) => {
+                const timeStr = formatSessionTime(s);
+                const jarakStr = getSessionDistanceLabel(s);
+                const paceStr = getSessionPaceLabel(s);
+                const hasDetails = Boolean(jarakStr || paceStr || s.k);
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: "10px 0",
+                      borderTop: "1px solid var(--ln)",
+                    }}
+                  >
+                    <b>
+                      {[s.h, timeStr ? `${timeStr} WIB` : ""]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </b>
+                    {hasDetails && (
+                      <table className="tbl2">
+                        <tbody>
+                          {jarakStr && (
+                            <tr>
+                              <td>Jarak</td>
+                              <td>:</td>
+                              <td>{jarakStr}</td>
+                            </tr>
+                          )}
+                          {paceStr && (
+                            <tr>
+                              <td>Pace</td>
+                              <td>:</td>
+                              <td>{paceStr}</td>
+                            </tr>
+                          )}
+                          {s.k && (
+                            <tr>
+                              <td>Titik kumpul</td>
+                              <td>:</td>
+                              <td>
+                                {s.k}
+                                {s.km && (
+                                  <>
+                                    <br />
+                                    <a
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      href={s.km}
+                                    >
+                                      Google Maps
+                                    </a>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <p className="mut" style={{ margin: "8px 0" }}>
+                Jadwal latihan belum dicantumkan.
+              </p>
+            )}
 
             {(komunitas.kontak.instagram ||
               komunitas.kontak.whatsapp ||
               komunitas.kontak.email ||
-              komunitas.kontak.website) && (
+              komunitas.kontak.website ||
+              (komunitas.kontak.sosmed_lain &&
+                komunitas.kontak.sosmed_lain.length > 0)) && (
               <div className="sbr">
                 {komunitas.kontak.instagram && (
                   <SocialButton
@@ -301,33 +360,36 @@ export default function DetailKomunitasPage() {
                     label="Website"
                   />
                 )}
+                {komunitas.kontak.sosmed_lain?.map((soc, i) => {
+                  const item = soc as {
+                    name?: string;
+                    nama?: string;
+                    url?: string;
+                    link?: string;
+                  };
+                  const href = item.url || item.link || "";
+                  const label = item.name || item.nama || "Media Sosial";
+                  return href ? (
+                    <SocialButton
+                      key={i}
+                      type="wb"
+                      url={href}
+                      label={label}
+                    />
+                  ) : null;
+                })}
               </div>
             )}
           </aside>
         </div>
 
-        {/* Bagian Event yang akan datang sesuai prototipe */}
+        {/* Seksi Event yang akan datang */}
         {upcomingEvents.length > 0 && (
           <section className="s">
             <h2 style={{ marginBottom: "16px" }}>Event yang akan datang</h2>
             <div className="grid">
               {upcomingEvents.map((ev, i) => (
-                <EventCard
-                  key={ev.id}
-                  colorIndex={i}
-                  event={{
-                    id: ev.id,
-                    slug: ev.slug,
-                    title: ev.judul,
-                    date: ev.tgl_mulai,
-                    category: ev.jenis,
-                    location: ev.alamat,
-                    area: ev.area,
-                    distances: ev.kategori_jarak.join(" · "),
-                    price: ev.biaya[0]?.nominal ?? 0,
-                    isOpen: ev.status === "buka",
-                  }}
-                />
+                <EventCard key={ev.id} colorIndex={i} event={ev} />
               ))}
             </div>
           </section>

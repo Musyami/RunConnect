@@ -2,6 +2,21 @@
 // Kumpulan fungsi query database Supabase untuk Dashboard Admin Run Connect
 
 import { createClient } from "@/lib/supabase/server";
+import type { HeaderPageKey } from "@/data/banners";
+import type { EventKategoriDetail } from "@/data/events";
+import type { KomunitasJadwalSession } from "@/data/komunitas";
+import type {
+  TempatJamMingguan,
+  TempatKeramaianItem,
+  TempatParkirItem,
+} from "@/data/tempat-lari";
+import { STANDARD_EVENT_JENIS, normalizeJenisList, normalizeKategoriDetail } from "@/lib/event-utils";
+import { normalizeJadwalList, normalizeJumlahAnggota } from "@/lib/komunitas-utils";
+import {
+  normalizeJamMingguan,
+  normalizeKeramaianJadwal,
+  normalizeParkirList,
+} from "@/lib/tempat-lari-utils";
 
 export interface AdminSubmissionItem {
   id: number;
@@ -34,10 +49,12 @@ export interface AdminEventItem {
   poster: string;
   organizer: string;
   jenis: string;
+  jenis_list: string[];
   benefit: string[];
   kontak_whatsapp: string;
   kontak_instagram: string;
   kontak_sosmed_lain: unknown[];
+  pendaftaran_mode: "tanggal" | "kuota";
   tgl_buka_daftar: string | null;
   tgl_tutup_daftar: string | null;
   tgl_mulai: string;
@@ -50,6 +67,7 @@ export interface AdminEventItem {
   lat: number | null;
   lng: number | null;
   kategori_jarak: string[];
+  kategori_detail: EventKategoriDetail[];
   biaya: unknown[];
   link_daftar: string;
   link_guidebook: string;
@@ -67,13 +85,14 @@ export interface AdminKomunitasItem {
   area: string;
   kecamatan: string;
   kabupaten: string;
-  jumlah_anggota: number;
+  jumlah_anggota: string;
   keanggotaan: string;
   keanggotaan_ket: string;
   jadwal_hari: string;
   jadwal_jam: string;
   jadwal_jarak: string;
   jadwal_pace: string;
+  jadwal_list: KomunitasJadwalSession[];
   lokasi_kumpul: string;
   lokasi_kumpul_maps: string;
   kontak_whatsapp: string;
@@ -101,6 +120,9 @@ export interface AdminTempatLariItem {
   parkir_tipe: string;
   parkir_tarif: number;
   parkir_stnk: boolean;
+  jam_buka_mingguan: TempatJamMingguan;
+  keramaian_jadwal: TempatKeramaianItem[];
+  parkir_list: TempatParkirItem[];
   fasilitas: string[];
   catatan: string;
   foto: string;
@@ -155,15 +177,30 @@ export interface AdminAnalyticsData {
   todayWib: string;
 }
 
+export interface AdminHeaderSlideItem {
+  id?: number;
+  halaman: HeaderPageKey;
+  urutan: number;
+  poster: string;
+  judul: string;
+  deskripsi: string;
+  tombol_teks: string;
+  tombol_tautan: string;
+  latar_mode: "warna" | "gambar";
+  latar_gambar: string;
+}
+
 export interface AdminDashboardData {
   submissions: AdminSubmissionItem[];
   usulan: AdminUsulanItem[];
   blockedUsers: BlockedUserItem[];
   adminList: string[];
   events: AdminEventItem[];
+  eventJenisList: string[];
   komunitas: AdminKomunitasItem[];
   tempatLari: AdminTempatLariItem[];
   blogPosts: AdminBlogPostItem[];
+  headerSlides: Record<HeaderPageKey, AdminHeaderSlideItem[]>;
   analytics: AdminAnalyticsData;
   counts: {
     semuaSubmissions: number;
@@ -270,42 +307,64 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData | null
 
   const adminList = (admins || []).map((a) => a.email).filter(Boolean);
 
-  // 5. Ambil data katalog (events, komunitas, tempat_lari, blog_posts)
-  const { data: eventsData } = await supabase
-    .from("events")
-    .select("*")
-    .order("dibuat_pada", { ascending: false });
+  // 5. Ambil data katalog (events, event_jenis, komunitas, tempat_lari, blog_posts)
+  const [{ data: eventsData }, { data: jenisData }] = await Promise.all([
+    supabase
+      .from("events")
+      .select("*")
+      .order("dibuat_pada", { ascending: false }),
+    supabase
+      .from("event_jenis")
+      .select("nama")
+      .order("dibuat_pada", { ascending: true }),
+  ]);
 
-  const events: AdminEventItem[] = (eventsData || []).map((e: Record<string, unknown>) => ({
-    id: Number(e.id),
-    judul: String(e.judul || ""),
-    slug: String(e.slug || ""),
-    deskripsi: String(e.deskripsi || ""),
-    poster: String(e.poster || ""),
-    organizer: String(e.organizer || ""),
-    jenis: String(e.jenis || "Road Run"),
-    benefit: (e.benefit as string[]) || [],
-    kontak_whatsapp: String(e.kontak_whatsapp || ""),
-    kontak_instagram: String(e.kontak_instagram || ""),
-    kontak_sosmed_lain: (e.kontak_sosmed_lain as unknown[]) || [],
-    tgl_buka_daftar: e.tgl_buka_daftar ? String(e.tgl_buka_daftar) : null,
-    tgl_tutup_daftar: e.tgl_tutup_daftar ? String(e.tgl_tutup_daftar) : null,
-    tgl_mulai: String(e.tgl_mulai || ""),
-    tgl_selesai: e.tgl_selesai ? String(e.tgl_selesai) : null,
-    alamat: String(e.alamat || ""),
-    link_maps: String(e.link_maps || ""),
-    area: String(e.area || ""),
-    kecamatan: String(e.kecamatan || ""),
-    kabupaten: String(e.kabupaten || "Kota Surabaya"),
-    lat: e.lat != null ? Number(e.lat) : null,
-    lng: e.lng != null ? Number(e.lng) : null,
-    kategori_jarak: (e.kategori_jarak as string[]) || [],
-    biaya: (e.biaya as unknown[]) || [],
-    link_daftar: String(e.link_daftar || ""),
-    link_guidebook: String(e.link_guidebook || ""),
-    status: String(e.status || "Dipublikasikan"),
-    dibuat_pada: String(e.dibuat_pada || ""),
-  }));
+  const seenJenis = new Set<string>(STANDARD_EVENT_JENIS.map((j) => j.toLowerCase()));
+  const eventJenisList = [...STANDARD_EVENT_JENIS];
+  for (const row of jenisData || []) {
+    const nama = String(row.nama || "").trim();
+    if (nama && !seenJenis.has(nama.toLowerCase())) {
+      seenJenis.add(nama.toLowerCase());
+      eventJenisList.push(nama);
+    }
+  }
+
+  const events: AdminEventItem[] = (eventsData || []).map((e: Record<string, unknown>) => {
+    const jenisList = normalizeJenisList(e);
+    return {
+      id: Number(e.id),
+      judul: String(e.judul || ""),
+      slug: String(e.slug || ""),
+      deskripsi: String(e.deskripsi || ""),
+      poster: String(e.poster || ""),
+      organizer: String(e.organizer || ""),
+      jenis: jenisList[0] || String(e.jenis || "Fun Run"),
+      jenis_list: jenisList,
+      benefit: (e.benefit as string[]) || [],
+      kontak_whatsapp: String(e.kontak_whatsapp || ""),
+      kontak_instagram: String(e.kontak_instagram || ""),
+      kontak_sosmed_lain: (e.kontak_sosmed_lain as unknown[]) || [],
+      pendaftaran_mode: e.pendaftaran_mode === "kuota" ? "kuota" : "tanggal",
+      tgl_buka_daftar: e.tgl_buka_daftar ? String(e.tgl_buka_daftar) : null,
+      tgl_tutup_daftar: e.tgl_tutup_daftar ? String(e.tgl_tutup_daftar) : null,
+      tgl_mulai: e.tgl_mulai ? String(e.tgl_mulai) : "",
+      tgl_selesai: e.tgl_selesai ? String(e.tgl_selesai) : null,
+      alamat: String(e.alamat || ""),
+      link_maps: String(e.link_maps || ""),
+      area: String(e.area || ""),
+      kecamatan: String(e.kecamatan || ""),
+      kabupaten: String(e.kabupaten || "Kota Surabaya"),
+      lat: e.lat != null ? Number(e.lat) : null,
+      lng: e.lng != null ? Number(e.lng) : null,
+      kategori_jarak: (e.kategori_jarak as string[]) || [],
+      kategori_detail: normalizeKategoriDetail(e),
+      biaya: (e.biaya as unknown[]) || [],
+      link_daftar: String(e.link_daftar || ""),
+      link_guidebook: String(e.link_guidebook || ""),
+      status: String(e.status || "Dipublikasikan"),
+      dibuat_pada: String(e.dibuat_pada || ""),
+    };
+  });
 
   const { data: komunitasData } = await supabase
     .from("komunitas")
@@ -322,13 +381,14 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData | null
     area: String(k.area || ""),
     kecamatan: String(k.kecamatan || ""),
     kabupaten: String(k.kabupaten || "Kota Surabaya"),
-    jumlah_anggota: Number(k.jumlah_anggota || 0),
+    jumlah_anggota: normalizeJumlahAnggota(k.jumlah_anggota) || "0",
     keanggotaan: String(k.keanggotaan || "umum"),
     keanggotaan_ket: String(k.keanggotaan_ket || ""),
     jadwal_hari: String(k.jadwal_hari || "Fleksibel"),
     jadwal_jam: String(k.jadwal_jam || "Fleksibel"),
     jadwal_jarak: String(k.jadwal_jarak || "Fleksibel"),
     jadwal_pace: String(k.jadwal_pace || "Fleksibel"),
+    jadwal_list: normalizeJadwalList(k),
     lokasi_kumpul: String(k.lokasi_kumpul || ""),
     lokasi_kumpul_maps: String(k.lokasi_kumpul_maps || ""),
     kontak_whatsapp: String(k.kontak_whatsapp || ""),
@@ -361,6 +421,9 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData | null
     parkir_tipe: String(l.parkir_tipe || "Gratis"),
     parkir_tarif: Number(l.parkir_tarif || 0),
     parkir_stnk: Boolean(l.parkir_stnk),
+    jam_buka_mingguan: normalizeJamMingguan(l),
+    keramaian_jadwal: normalizeKeramaianJadwal(l),
+    parkir_list: normalizeParkirList(l),
     fasilitas: (l.fasilitas as string[]) || [],
     catatan: String(l.catatan || ""),
     foto: String(l.foto || ""),
@@ -573,6 +636,40 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData | null
     todayWib: toWibDate(new Date()),
   };
 
+  // 7b. Ambil slide Header Carousel per halaman publik (urutan 1, 2, dst.)
+  const headerSlides: Record<HeaderPageKey, AdminHeaderSlideItem[]> = {
+    beranda: [],
+    event: [],
+    komunitas: [],
+    "tempat-lari": [],
+    blog: [],
+  };
+
+  const { data: headerData } = await supabase
+    .from("header_slides")
+    .select(
+      "id, halaman, urutan, poster, judul, deskripsi, tombol_teks, tombol_tautan, latar_mode, latar_gambar"
+    )
+    .order("urutan", { ascending: true })
+    .order("id", { ascending: true });
+
+  for (const hRow of headerData || []) {
+    const key = String(hRow.halaman || "") as HeaderPageKey;
+    if (!headerSlides[key]) continue;
+    headerSlides[key].push({
+      id: Number(hRow.id),
+      halaman: key,
+      urutan: Number(hRow.urutan) || 1,
+      poster: String(hRow.poster || ""),
+      judul: String(hRow.judul || ""),
+      deskripsi: String(hRow.deskripsi || ""),
+      tombol_teks: String(hRow.tombol_teks || ""),
+      tombol_tautan: String(hRow.tombol_tautan || ""),
+      latar_mode: hRow.latar_mode === "gambar" ? "gambar" : "warna",
+      latar_gambar: String(hRow.latar_gambar || ""),
+    });
+  }
+
   // 8. Hitung jumlah untuk statistik
   const usulanBaruCount = usulan.filter((u) => u.status === "baru").length;
 
@@ -591,9 +688,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData | null
     blockedUsers,
     adminList,
     events,
+    eventJenisList,
     komunitas,
     tempatLari,
     blogPosts,
+    headerSlides,
     analytics,
     counts: {
       semuaSubmissions: submissions.length,

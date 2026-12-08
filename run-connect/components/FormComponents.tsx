@@ -87,8 +87,7 @@ export function SubmissionDone() {
       <h2>Pengajuan terkirim</h2>
       <span className="lb o">Menunggu review</span>
       <p className="mut" style={{ margin: 0 }}>
-        Tim kami memeriksa dulu sebelum tayang. Di prototype ini data belum
-        disimpan.
+        Tim kami memeriksa dulu sebelum tayang.
       </p>
       <Link className="btn" href="/">
         Kembali ke Beranda
@@ -188,13 +187,23 @@ export function SosmedListInput({
 }) {
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
+  const [linkErr, setLinkErr] = useState("");
 
   const handleAdd = () => {
-    if (name.trim() && link.trim()) {
-      onChange([...items, { name: name.trim(), link: link.trim() }]);
-      setName("");
-      setLink("");
+    const cleanName = name.trim();
+    const cleanLink = link.trim();
+    if (!cleanName) {
+      setLinkErr("Media Sosial Lain: isi nama media sosial terlebih dahulu.");
+      return;
     }
+    if (!cleanLink || !cleanLink.toLowerCase().startsWith("https://")) {
+      setLinkErr("Media Sosial Lain: tautan wajib berawalan https://.");
+      return;
+    }
+    setLinkErr("");
+    onChange([...items, { name: cleanName, link: cleanLink }]);
+    setName("");
+    setLink("");
   };
 
   const handleRemove = (index: number) => {
@@ -208,15 +217,26 @@ export function SosmedListInput({
           type="text"
           placeholder="Nama media sosial"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (linkErr) setLinkErr("");
+          }}
         />
         <input
           type="url"
-          placeholder="Link"
+          placeholder="https://..."
           value={link}
-          onChange={(e) => setLink(e.target.value)}
+          onChange={(e) => {
+            setLink(e.target.value);
+            if (linkErr) setLinkErr("");
+          }}
         />
       </div>
+      {linkErr && (
+        <div className="err" style={{ display: "block" }}>
+          {linkErr}
+        </div>
+      )}
       <button
         type="button"
         className="chip"

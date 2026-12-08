@@ -71,18 +71,18 @@ export default function TentangPage() {
             <li>Membantu penyelenggara, komunitas, dan pelaku usaha lari lokal lebih mudah ditemukan.</li>
           </ol>
 
-          {/* Visi (draf) */}
+          {/* Visi */}
           <h2 style={{ margin: "28px 0 8px", fontSize: "22px" }}>
-            Visi (draf)
+            Visi
           </h2>
           <p>
             Menjadi wadah informasi lari yang lengkap dan tepercaya di Surabaya, yang
             menghubungkan pelari, komunitas, penyelenggara, dan pelaku usaha lari lokal.
           </p>
 
-          {/* Misi (draf) */}
+          {/* Misi */}
           <h2 style={{ margin: "28px 0 8px", fontSize: "22px" }}>
-            Misi (draf)
+            Misi
           </h2>
           <ul className="mv">
             <li>Memusatkan informasi kegiatan lari.</li>

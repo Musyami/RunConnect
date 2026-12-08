@@ -10,19 +10,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Share2 } from "lucide-react";
 import BlogCard from "@/components/BlogCard";
-import { sampleArticles, ArticleData } from "@/data";
+import { ArticleData } from "@/data";
 import { fetchBlogPostBySlug, fetchPublishedBlogPosts } from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
 
 export default function DetailBlogPage() {
   const params = useParams();
   const slug = params?.slug as string;
 
-  const [article, setArticle] = useState<ArticleData | null>(() => {
-    return sampleArticles.find((a) => a.slug === slug || String(a.id) === slug) || null;
-  });
-  const [relatedArticles, setRelatedArticles] = useState<ArticleData[]>(() => {
-    return sampleArticles.filter((a) => a.slug !== slug && String(a.id) !== slug).slice(0, 3);
-  });
+  const [article, setArticle] = useState<ArticleData | null>(null);
+  const [relatedArticles, setRelatedArticles] = useState<ArticleData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -39,17 +36,15 @@ export default function DetailBlogPage() {
         fetchPublishedBlogPosts(),
       ]);
 
-      if (artData) {
-        setArticle(artData);
-      }
-      if (allArticles && allArticles.length > 0) {
-        const related = allArticles
-          .filter((a) => a.slug !== slug && String(a.id) !== slug)
-          .slice(0, 3);
-        setRelatedArticles(related);
-      }
+      setArticle(artData || null);
+      const related = (allArticles || [])
+        .filter((a) => a.slug !== slug && String(a.id) !== slug)
+        .slice(0, 3);
+      setRelatedArticles(related);
     } catch (err) {
       console.error("Gagal mengambil detail artikel:", err);
+      setArticle(null);
+      setRelatedArticles([]);
       setLoadError("Gagal memuat artikel blog terbaru dari database.");
     } finally {
       setLoading(false);
@@ -59,6 +54,8 @@ export default function DetailBlogPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useSupabaseRealtime(["blog_posts"], loadData);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -170,11 +167,17 @@ export default function DetailBlogPage() {
 
         {/* Gambar Utama Selebar Penuh (Hero 21/9) */}
         <div
-          className={`hero ${article.gambar}`}
+          className={`hero ${article.gambar && article.gambar.startsWith("ph") ? article.gambar : "ph1"}`}
           role="img"
           aria-label={`Gambar utama ${article.judul}`}
         >
-          📰
+          {article.gambar &&
+          (article.gambar.startsWith("http") ||
+            article.gambar.startsWith("/") ||
+            article.gambar.startsWith("data:")) ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={article.gambar} alt={`Sampul ${article.judul}`} />
+          ) : null}
         </div>
 
         {/* Kartu Artikel Putih Lebar (Maks. 960 px, margin -36px) */}
@@ -191,15 +194,6 @@ export default function DetailBlogPage() {
 
           {/* Paragraf Pembuka */}
           <p>{article.isi[0]}</p>
-
-          {/* Gambar di Dalam Artikel Selebar Kolom (16/9) */}
-          <div
-            className="ph ph1"
-            role="img"
-            aria-label="Ilustrasi pelari di dalam artikel"
-          >
-            🖼️
-          </div>
 
           {/* Paragraf Lanjutan */}
           {article.isi.slice(1).map((para, idx) => (
@@ -237,6 +231,7 @@ export default function DetailBlogPage() {
                     publishedDate: art.tanggal_publikasi,
                     readingTimeMinutes: art.perkiraan_baca,
                     summary: art.ringkasan,
+                    image: art.gambar,
                   }}
                 />
               ))}

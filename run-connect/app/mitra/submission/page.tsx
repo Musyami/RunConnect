@@ -8,18 +8,27 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import MitraHeader from "@/components/MitraHeader";
 import { AuthGate } from "@/components/FormComponents";
+import { ErrorState } from "@/components/StateDisplay";
 import { useAuth } from "@/context/AuthContext";
 import { fetchUserSubmissions, UserSubmissionItem } from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
 
 export default function MitraSubmissionPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<"Semua" | "Event" | "Komunitas">("Semua");
   const [submissions, setSubmissions] = useState<UserSubmissionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadSubmissions = useCallback(async () => {
-    if (!user) return;
+    if (authLoading) return;
+    if (!user) {
+      setSubmissions([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(false);
     try {
       const data = await fetchUserSubmissions(user.id);
       // Saring hanya jenis event dan komunitas untuk mitra
@@ -27,14 +36,17 @@ export default function MitraSubmissionPage() {
       setSubmissions(mitraOnly);
     } catch (err) {
       console.error("Gagal memuat submission mitra:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     loadSubmissions();
   }, [loadSubmissions]);
+
+  useSupabaseRealtime(["submissions"], loadSubmissions, !!user);
 
   const filteredSubmissions = submissions.filter((item) => {
     if (activeTab === "Semua") return true;
@@ -56,6 +68,15 @@ export default function MitraSubmissionPage() {
         <section className="s">
           <AuthGate requiredRole="mitra">
             <h2 style={{ marginBottom: "12px" }}>Submission</h2>
+
+            {loadError && (
+              <div style={{ marginBottom: "16px" }}>
+                <ErrorState
+                  message="Gagal memuat daftar submission dari database."
+                  onRetry={loadSubmissions}
+                />
+              </div>
+            )}
 
             {/* Chip Saringan Tab */}
             <div className="chips" style={{ marginBottom: "16px" }}>

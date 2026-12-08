@@ -1,59 +1,107 @@
 "use client";
 
 // app/akun/page.tsx
-// Halaman Dashboard Pengguna Lari sesuai prototipe Run_Connect.html baris 329 dan PRD1.
+// Halaman Dashboard Pengguna Lari sesuai prototipe Run_Connect.html dan PRD3:
+// Membaca pengajuan dan lokasi milik akun pembuat serta ikut diperbarui secara realtime.
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import AkunHeader from "@/components/AkunHeader";
 import { AuthGate } from "@/components/FormComponents";
+import { ErrorState } from "@/components/StateDisplay";
 import { useAuth } from "@/context/AuthContext";
-import { fetchUserSubmissions, UserSubmissionItem } from "@/lib/supabase/queries";
+import {
+  fetchUserSubmissions,
+  fetchUserTempatLari,
+  UserSubmissionItem,
+} from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
+import { TempatLariData } from "@/data";
 
 export default function DashboardPenggunaLariPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const firstName = user?.name ? user.name.split(" ")[0] : "Pelari";
 
-  const [lokasiSaya, setLokasiSaya] = useState<UserSubmissionItem[]>([]);
+  const [lokasiSubs, setLokasiSubs] = useState<UserSubmissionItem[]>([]);
+  const [ownedTempatLari, setOwnedTempatLari] = useState<TempatLariData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!user) return;
+    if (authLoading) return;
+    if (!user) {
+      setLokasiSubs([]);
+      setOwnedTempatLari([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(false);
     try {
-      const subs = await fetchUserSubmissions(user.id);
-      setLokasiSaya(subs.filter((s) => s.jenis === "lokasi"));
+      const [subs, tempatRows] = await Promise.all([
+        fetchUserSubmissions(user.id),
+        fetchUserTempatLari(user.id),
+      ]);
+      setLokasiSubs(subs.filter((s) => s.jenis === "lokasi"));
+      setOwnedTempatLari(tempatRows);
     } catch (err) {
       console.error("Gagal memuat lokasi pengguna:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
+  useSupabaseRealtime(["submissions", "tempat_lari"], loadData, !!user);
+
   // Format tanggal Indonesia: 10 Nov 2026
   const formatDate = (dateStr: string) => {
     if (!dateStr) return "";
     const d = new Date(dateStr);
-    const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    const months = [
+      "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+      "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+    ];
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
   };
 
-  const totalPengajuan = lokasiSaya.length;
-  const menungguReview = lokasiSaya.filter(
-    (x) => x.status.toLowerCase() === "menunggu_review" || x.status.toLowerCase() === "menunggu review"
-  ).length;
-  const dipublikasikan = lokasiSaya.filter(
+  const subPublishedLokasi = lokasiSubs.filter(
     (x) => x.status.toLowerCase() === "dipublikasikan"
   ).length;
+  const extraDirectLokasi = Math.max(
+    0,
+    ownedTempatLari.length - subPublishedLokasi
+  );
+
+  const totalPengajuan = lokasiSubs.length + extraDirectLokasi;
+  const menungguReview = lokasiSubs.filter(
+    (x) =>
+      x.status.toLowerCase() === "menunggu_review" ||
+      x.status.toLowerCase() === "menunggu review"
+  ).length;
+  const dipublikasikan = subPublishedLokasi + extraDirectLokasi;
+
+  const extraPlaces = useMemo(() => {
+    if (extraDirectLokasi === 0) return [];
+    const subNames = new Set(
+      lokasiSubs
+        .filter((s) => s.status.toLowerCase() === "dipublikasikan")
+        .map((s) => String(s.data?.nama || "").toLowerCase().trim())
+    );
+    return ownedTempatLari.filter(
+      (t) => !subNames.has(t.nama.toLowerCase().trim())
+    );
+  }, [ownedTempatLari, lokasiSubs, extraDirectLokasi]);
 
   const getStatusBadge = (status: string) => {
     const s = status.toLowerCase();
     if (s === "dipublikasikan") return <span className="lb g">Dipublikasikan</span>;
-    if (s === "menunggu_review" || s === "menunggu review") return <span className="lb o">Menunggu review</span>;
+    if (s === "menunggu_review" || s === "menunggu review")
+      return <span className="lb o">Menunggu review</span>;
     return <span className="lb x">Ditolak</span>;
   };
 
@@ -81,6 +129,15 @@ export default function DashboardPenggunaLariPage() {
               </Link>
             </div>
 
+            {loadError && (
+              <div style={{ marginBottom: "20px" }}>
+                <ErrorState
+                  message="Gagal memuat statistik dan daftar lokasi dari database."
+                  onRetry={loadData}
+                />
+              </div>
+            )}
+
             {/* Statistik Ringkas */}
             <div className="sc">
               <div>
@@ -101,24 +158,34 @@ export default function DashboardPenggunaLariPage() {
             <h3 style={{ margin: "28px 0 12px" }}>Lokasi Saya</h3>
             {loading ? (
               <div className="empty">Memuat lokasi...</div>
-            ) : lokasiSaya.length > 0 ? (
-              lokasiSaya.map((item) => {
-                const title = item.data?.nama || "Pengajuan Lokasi";
-                const tanggalStr = formatDate(item.dibuat_pada);
-                return (
-                  <div key={item.id} className="box" style={{ marginBottom: "12px" }}>
-                    <b>{title}</b> <span className="loc">{tanggalStr}</span>
+            ) : lokasiSubs.length > 0 || extraPlaces.length > 0 ? (
+              <>
+                {lokasiSubs.map((item) => {
+                  const title = item.data?.nama || "Pengajuan Lokasi";
+                  const tanggalStr = formatDate(item.dibuat_pada);
+                  return (
+                    <div key={`sub-${item.id}`} className="box" style={{ marginBottom: "12px" }}>
+                      <b>{title}</b> <span className="loc">{tanggalStr}</span>
+                      <div style={{ marginTop: "4px" }}>
+                        {getStatusBadge(item.status)}
+                        {item.alasan_penolakan && (
+                          <span className="loc" style={{ marginLeft: "8px", color: "#C62828" }}>
+                            Alasan: {item.alasan_penolakan}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {extraPlaces.map((place) => (
+                  <div key={`tl-${place.id}`} className="box" style={{ marginBottom: "12px" }}>
+                    <b>{place.nama}</b> <span className="loc">{place.area}</span>
                     <div style={{ marginTop: "4px" }}>
-                      {getStatusBadge(item.status)}
-                      {item.alasan_penolakan && (
-                        <span className="loc" style={{ marginLeft: "8px", color: "#C62828" }}>
-                          Alasan: {item.alasan_penolakan}
-                        </span>
-                      )}
+                      {getStatusBadge("dipublikasikan")}
                     </div>
                   </div>
-                );
-              })
+                ))}
+              </>
             ) : (
               <div className="empty">
                 <h3>Belum ada lokasi. Ajukan lokasi lari pertamamu sekarang</h3>

@@ -19,9 +19,12 @@ import {
   AdminKomunitasItem,
   AdminTempatLariItem,
   AdminBlogPostItem,
+  AdminHeaderSlideItem,
   AnalyticsMetricBucket,
 } from "@/lib/supabase/admin-queries";
+import type { HeaderPageKey } from "@/data/banners";
 import RingkasanChart from "@/components/admin/RingkasanChart";
+import AdminTableActions from "@/components/admin/AdminTableActions";
 import {
   approveSubmission,
   rejectSubmission,
@@ -32,12 +35,32 @@ import {
   saveAdminKomunitas,
   saveAdminTempatLari,
   saveAdminBlogPost,
+  saveAdminHeaderSlides,
   changeContentStatus,
   deleteAdminContent,
   markUsulanSelesai,
   deleteRejectedSubmission,
 } from "@/lib/actions/admin";
 import { uploadMedia } from "@/lib/supabase/storage";
+import EventFormFields, {
+  EventFormValue,
+  createEmptyEventForm,
+  normalizeEventFormFromRecord,
+  validateEventForm,
+} from "@/components/EventFormFields";
+import KomunitasFormFields, {
+  KomunitasFormValue,
+  createEmptyKomunitasForm,
+  normalizeKomunitasFormFromRecord,
+  validateKomunitasForm,
+} from "@/components/KomunitasFormFields";
+import LokasiFormFields, {
+  LokasiFormValue,
+  createEmptyLokasiForm,
+  normalizeLokasiFormFromRecord,
+  validateLokasiForm,
+} from "@/components/LokasiFormFields";
+import { STANDARD_EVENT_JENIS } from "@/lib/event-utils";
 
 // Import Peta Leaflet Admin secara dinamis (hanya di sisi client)
 const AdminLocationPickerMap = dynamic(
@@ -85,7 +108,13 @@ function formatDate(dateStr: string | null | undefined): string {
   }
 }
 
-// Helper ekstraksi tanggal (YYYY-MM-DD) dan jam (HH:mm) zona Asia/Jakarta (WIB) untuk input form
+function isRealImageUrl(val: unknown): boolean {
+  if (!val) return false;
+  const s = String(val).trim();
+  return s.startsWith("http") || s.startsWith("/") || s.startsWith("data:");
+}
+
+// Helper ekstraksi tanggal (YYYY-MM-DD) zona Asia/Jakarta (WIB) untuk input form
 function getWibDateVal(val: unknown): string {
   if (!val) return "";
   const s = String(val).trim();
@@ -99,33 +128,6 @@ function getWibDateVal(val: unknown): string {
     month: "2-digit",
     day: "2-digit",
   }).format(d);
-}
-
-function getWibTimeVal(val: unknown, explicitJam?: unknown): string {
-  if (explicitJam && String(explicitJam).trim()) {
-    return String(explicitJam).trim().slice(0, 5);
-  }
-  if (!val) return "";
-  const s = String(val).trim();
-  if (!s.includes("T")) return "";
-  const d = new Date(s);
-  if (isNaN(d.getTime())) return "";
-  // Jika tepat 00:00:00 UTC (bawaan data lama yang hanya menyimpan tanggal), biarkan kosong
-  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0) {
-    return "";
-  }
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(d);
-}
-
-function mergeWibDateTime(dateStr: string, timeStr: string): string {
-  if (!dateStr) return "";
-  if (!timeStr) return dateStr;
-  return `${dateStr}T${timeStr}:00+07:00`;
 }
 
 // Parser Markdown Sederhana & Aman (tanpa render raw HTML mentah) persis prototipe
@@ -171,23 +173,6 @@ function renderSafeMarkdown(content: string): string {
     })
     .join("");
 }
-
-const AREA_LIST = [
-  "Surabaya Pusat",
-  "Surabaya Barat",
-  "Surabaya Timur",
-  "Surabaya Utara",
-  "Surabaya Selatan",
-  "Kampus ITS",
-];
-
-const JENIS_EVENT_LIST = [
-  "Fun Run",
-  "Marathon",
-  "Half Marathon",
-  "Trail Run",
-  "Ultra Marathon",
-];
 
 const STS = ["Semua", "Dipublikasikan", "Menunggu review", "Diarsipkan"];
 
@@ -258,6 +243,14 @@ function SvgIcon({ name }: { name: string }) {
         );
       case "out":
         return <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />;
+      case "img":
+        return (
+          <>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <path d="M21 15l-5-5L5 21" />
+          </>
+        );
       default:
         return null;
     }
@@ -292,7 +285,16 @@ const MENU_ITEMS = [
   { id: "komunitas", label: "Komunitas", icon: "users" },
   { id: "lokasi", label: "Lokasi Lari", icon: "pin" },
   { id: "blog", label: "Blog", icon: "file" },
+  { id: "header", label: "Header", icon: "img" },
   { id: "profil", label: "Profil", icon: "user" },
+];
+
+const HEADER_PAGES: Array<{ key: HeaderPageKey; label: string }> = [
+  { key: "beranda", label: "Beranda" },
+  { key: "event", label: "Event" },
+  { key: "komunitas", label: "Komunitas" },
+  { key: "tempat-lari", label: "Tempat Lari" },
+  { key: "blog", label: "Blog" },
 ];
 
 const TITLES: Record<string, string> = {
@@ -307,6 +309,7 @@ const TITLES: Record<string, string> = {
   "lokasi-form": "Form Lokasi Lari",
   blog: "Blog",
   "blog-form": "Form Artikel",
+  header: "Header",
   usulan: "Usulan",
   "usulan-buka": "Buka Usulan",
   profil: "Profil",
@@ -343,6 +346,17 @@ export default function AdminDashboardClient({ initialData }: Props) {
     initialData.blockedUsers
   );
   const [events, setEvents] = useState<AdminEventItem[]>(initialData.events || []);
+  const [availableEventJenis, setAvailableEventJenis] = useState<string[]>(
+    initialData.eventJenisList && initialData.eventJenisList.length > 0
+      ? initialData.eventJenisList
+      : [...STANDARD_EVENT_JENIS]
+  );
+  const [eventShowErrors, setEventShowErrors] = useState<boolean>(false);
+  const [eventErrors, setEventErrors] = useState<Record<string, string>>({});
+  const [komunitasShowErrors, setKomunitasShowErrors] = useState<boolean>(false);
+  const [komunitasErrors, setKomunitasErrors] = useState<Record<string, string>>({});
+  const [lokasiShowErrors, setLokasiShowErrors] = useState<boolean>(false);
+  const [lokasiErrors, setLokasiErrors] = useState<Record<string, string>>({});
   const [komunitas, setKomunitas] = useState<AdminKomunitasItem[]>(
     initialData.komunitas || []
   );
@@ -352,6 +366,18 @@ export default function AdminDashboardClient({ initialData }: Props) {
   const [blogPosts, setBlogPosts] = useState<AdminBlogPostItem[]>(
     initialData.blogPosts || []
   );
+  const [headerSlidesMap, setHeaderSlidesMap] = useState<
+    Record<HeaderPageKey, AdminHeaderSlideItem[]>
+  >(
+    initialData.headerSlides || {
+      beranda: [],
+      event: [],
+      komunitas: [],
+      "tempat-lari": [],
+      blog: [],
+    }
+  );
+  const [headerTab, setHeaderTab] = useState<HeaderPageKey>("beranda");
 
   const [adminList] = useState<string[]>(initialData.adminList);
   const currentUser = initialData.currentUser;
@@ -424,7 +450,49 @@ export default function AdminDashboardClient({ initialData }: Props) {
       setSelectedSubId(targetId);
       const sub = submissions.find((s) => s.id === targetId);
       if (sub) {
-        setEditFormData({ ...sub.data });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let raw: Record<string, any> = { ...(sub.data || {}) };
+        if (sub.jenis === "event") {
+          setEventShowErrors(false);
+          setEventErrors({});
+          const normalized = normalizeEventFormFromRecord(raw);
+          raw = {
+            ...raw,
+            ...normalized,
+            kontak_whatsapp: normalized.whatsapp,
+            kontak_instagram: normalized.instagram,
+            kontak_sosmed_lain: normalized.extra_sosmed,
+            tgl_buka_daftar: normalized.tgl_buka || null,
+            tgl_tutup_daftar: normalized.tgl_tutup || null,
+            link_maps: normalized.link_maps,
+            link_daftar: normalized.link_daftar,
+            link_guidebook: normalized.link_guidebook,
+          };
+        } else if (sub.jenis === "komunitas") {
+          setKomunitasShowErrors(false);
+          setKomunitasErrors({});
+          const normalized = normalizeKomunitasFormFromRecord(raw);
+          raw = {
+            ...raw,
+            ...normalized,
+            keanggotaan: normalized.keanggotaan === "Khusus" ? "khusus" : "umum",
+            kontak_whatsapp: normalized.whatsapp,
+            kontak_instagram: normalized.instagram,
+            kontak_email: normalized.email,
+            kontak_website: normalized.website,
+            kontak_sosmed_lain: normalized.extra_sosmed,
+          };
+        } else if (sub.jenis === "lokasi") {
+          setLokasiShowErrors(false);
+          setLokasiErrors({});
+          const normalized = normalizeLokasiFormFromRecord(raw);
+          raw = {
+            ...raw,
+            ...normalized,
+            mapsUrl: normalized.link_maps,
+          };
+        }
+        setEditFormData(raw);
       }
       window.location.hash = "pengajuan-buka";
       setActiveTab("pengajuan-buka");
@@ -434,50 +502,87 @@ export default function AdminDashboardClient({ initialData }: Props) {
       setActiveTab("usulan-buka");
     } else if (tab === "event-form") {
       setEditingId(targetId ?? null);
+      setEventShowErrors(false);
+      setEventErrors({});
       if (targetId) {
         const item = events.find((e) => e.id === targetId);
-        setEditFormData(item ? { ...item } : { status: "dipublikasikan" });
+        if (item) {
+          const normalized = normalizeEventFormFromRecord(
+            item as unknown as Record<string, unknown>,
+            item.status
+          );
+          setEditFormData({
+            ...item,
+            ...normalized,
+            kontak_whatsapp: normalized.whatsapp,
+            kontak_instagram: normalized.instagram,
+            kontak_sosmed_lain: normalized.extra_sosmed,
+            tgl_buka_daftar: normalized.tgl_buka || null,
+            tgl_tutup_daftar: normalized.tgl_tutup || null,
+          });
+        } else {
+          setEditFormData(createEmptyEventForm());
+        }
       } else {
-        setEditFormData({
-          status: "dipublikasikan",
-          jenis: "Fun Run",
-          area: "Surabaya Timur",
-          biaya: {},
-          benefit: [],
-        });
+        setEditFormData(createEmptyEventForm());
       }
       window.location.hash = "event-form";
       setActiveTab("event-form");
     } else if (tab === "komunitas-form") {
       setEditingId(targetId ?? null);
+      setKomunitasShowErrors(false);
+      setKomunitasErrors({});
       if (targetId) {
         const item = komunitas.find((k) => k.id === targetId);
-        setEditFormData(item ? { ...item } : { status: "dipublikasikan" });
+        if (item) {
+          const normalized = normalizeKomunitasFormFromRecord(
+            item as unknown as Record<string, unknown>,
+            item.status
+          );
+          setEditFormData({
+            ...item,
+            ...normalized,
+            keanggotaan: normalized.keanggotaan === "Khusus" ? "khusus" : "umum",
+            kontak_whatsapp: normalized.whatsapp,
+            kontak_instagram: normalized.instagram,
+            kontak_email: normalized.email,
+            kontak_website: normalized.website,
+            kontak_sosmed_lain: normalized.extra_sosmed,
+          });
+        } else {
+          setEditFormData(createEmptyKomunitasForm());
+        }
       } else {
-        setEditFormData({
-          status: "dipublikasikan",
-          area: "Surabaya Timur",
-          keanggotaan: "umum",
-          jumlah_anggota: 0,
-        });
+        setEditFormData(createEmptyKomunitasForm());
       }
       window.location.hash = "komunitas-form";
       setActiveTab("komunitas-form");
     } else if (tab === "lokasi-form") {
       setEditingId(targetId ?? null);
+      setLokasiShowErrors(false);
+      setLokasiErrors({});
       if (targetId) {
         const item = tempatLari.find((l) => l.id === targetId);
-        setEditFormData(item ? { ...item } : { status: "dipublikasikan" });
+        if (item) {
+          const normalized = normalizeLokasiFormFromRecord(
+            item as unknown as Record<string, unknown>,
+            item.status
+          );
+          setEditFormData({
+            ...item,
+            ...normalized,
+            mapsUrl: normalized.link_maps,
+          });
+        } else {
+          setEditFormData(createEmptyLokasiForm());
+        }
       } else {
-        setEditFormData({
-          status: "dipublikasikan",
-          area: "Surabaya Pusat",
-          keramaian: "sedang",
-          parkir_tipe: "Gratis",
-          fasilitas: [],
-          lat: -7.2756,
-          lng: 112.7378,
-        });
+        setEditFormData(
+          createEmptyLokasiForm({
+            lat: "-7.2756",
+            lng: "112.7378",
+          })
+        );
       }
       window.location.hash = "lokasi-form";
       setActiveTab("lokasi-form");
@@ -485,7 +590,15 @@ export default function AdminDashboardClient({ initialData }: Props) {
       setEditingId(targetId ?? null);
       if (targetId) {
         const item = blogPosts.find((b) => b.id === targetId);
-        setEditFormData(item ? { ...item } : { status: "dipublikasikan" });
+        setEditFormData(
+          item
+            ? {
+                ...item,
+                gambar_sampul: isRealImageUrl(item.gambar_sampul) ? item.gambar_sampul : "",
+                tanggal_terbit: getWibDateVal(item.tanggal_terbit),
+              }
+            : { status: "dipublikasikan" }
+        );
       } else {
         setEditFormData({
           status: "dipublikasikan",
@@ -766,6 +879,17 @@ export default function AdminDashboardClient({ initialData }: Props) {
   // Action Handlers Simpan Formulir Katalog (Fase S6)
   // ---------------------------------------------------------------------------
   async function handleSaveEvent() {
+    const val = normalizeEventFormFromRecord(editFormData, editFormData.status);
+    const validation = validateEventForm(val, "admin");
+    if (validation.firstKey) {
+      setEventShowErrors(true);
+      setEventErrors(validation.errors);
+      showToast(`Periksa isian: ${validation.fieldLabels.join(", ")}.`);
+      return;
+    }
+
+    setEventShowErrors(false);
+    setEventErrors({});
     startTransition(async () => {
       const res = await saveAdminEvent(editFormData, editingId ?? undefined);
       if (res.success && res.event) {
@@ -777,6 +901,11 @@ export default function AdminDashboardClient({ initialData }: Props) {
           }
           return [ev, ...prev];
         });
+        if (Array.isArray(ev.jenis_list)) {
+          setAvailableEventJenis((prev) =>
+            Array.from(new Set([...prev, ...ev.jenis_list]))
+          );
+        }
         navigateTo("event");
       } else {
         showToast(res.error || "Gagal menyimpan event");
@@ -785,6 +914,20 @@ export default function AdminDashboardClient({ initialData }: Props) {
   }
 
   async function handleSaveKomunitas() {
+    const val = normalizeKomunitasFormFromRecord(
+      editFormData,
+      editFormData.status
+    );
+    const validation = validateKomunitasForm(val, "admin");
+    if (validation.firstKey) {
+      setKomunitasShowErrors(true);
+      setKomunitasErrors(validation.errors);
+      showToast(`Periksa isian: ${validation.fieldLabels.join(", ")}.`);
+      return;
+    }
+
+    setKomunitasShowErrors(false);
+    setKomunitasErrors({});
     startTransition(async () => {
       const res = await saveAdminKomunitas(editFormData, editingId ?? undefined);
       if (res.success && res.komunitas) {
@@ -804,6 +947,20 @@ export default function AdminDashboardClient({ initialData }: Props) {
   }
 
   async function handleSaveLokasi() {
+    const val = normalizeLokasiFormFromRecord(
+      editFormData,
+      editFormData.status
+    );
+    const validation = validateLokasiForm(val, "admin");
+    if (validation.firstKey) {
+      setLokasiShowErrors(true);
+      setLokasiErrors(validation.errors);
+      showToast(`Periksa isian: ${validation.fieldLabels.join(", ")}.`);
+      return;
+    }
+
+    setLokasiShowErrors(false);
+    setLokasiErrors({});
     startTransition(async () => {
       const res = await saveAdminTempatLari(editFormData, editingId ?? undefined);
       if (res.success && res.tempatLari) {
@@ -866,60 +1023,27 @@ export default function AdminDashboardClient({ initialData }: Props) {
     return map[jenis] || jenis;
   };
 
-  // Helper render tombol aksi baris tabel (Edit, Arsipkan/Pulihkan, Hapus)
+  // Helper render tombol aksi baris tabel (satu komponen sama untuk Event, Komunitas, Lokasi Lari, Blog)
   const renderRowActions = (
     table: "events" | "komunitas" | "tempat_lari" | "blog_posts",
     id: number,
     status: string,
     title: string
   ) => {
-    const s = String(status || "").toLowerCase().replace(" ", "_");
-    const isPub = s === "dipublikasikan";
-    const isArs = s === "diarsipkan";
-
     return (
-      <div className="ac">
-        <button
-          type="button"
-          className="btn sc s"
-          onClick={() => {
-            if (table === "events") navigateTo("event-form", id);
-            else if (table === "komunitas") navigateTo("komunitas-form", id);
-            else if (table === "tempat_lari") navigateTo("lokasi-form", id);
-            else if (table === "blog_posts") navigateTo("blog-form", id);
-          }}
-        >
-          Edit
-        </button>
-        {isPub && (
-          <button
-            type="button"
-            className="btn sc s"
-            disabled={isPending}
-            onClick={() => handleArsip(table, id)}
-          >
-            Arsipkan
-          </button>
-        )}
-        {isArs && (
-          <button
-            type="button"
-            className="btn gr s"
-            disabled={isPending}
-            onClick={() => handlePulih(table, id)}
-          >
-            Pulihkan
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn rd s"
-          disabled={isPending}
-          onClick={() => openDeleteModal(table, id, title)}
-        >
-          Hapus
-        </button>
-      </div>
+      <AdminTableActions
+        status={status}
+        disabled={isPending}
+        onEdit={() => {
+          if (table === "events") navigateTo("event-form", id);
+          else if (table === "komunitas") navigateTo("komunitas-form", id);
+          else if (table === "tempat_lari") navigateTo("lokasi-form", id);
+          else if (table === "blog_posts") navigateTo("blog-form", id);
+        }}
+        onArchive={() => handleArsip(table, id)}
+        onRestore={() => handlePulih(table, id)}
+        onDelete={() => openDeleteModal(table, id, title)}
+      />
     );
   };
 
@@ -998,7 +1122,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
 
         {filteredEvents.length ? (
           <div className="card t">
-            <table>
+            <table className="tbl-content">
               <thead>
                 <tr>
                   <th></th>
@@ -1014,17 +1138,19 @@ export default function AdminDashboardClient({ initialData }: Props) {
                   <tr key={ev.id}>
                     <td data-l="Miniatur">
                       <div className="th">
-                        {ev.poster ? (
+                        {isRealImageUrl(ev.poster) ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={ev.poster} alt={ev.judul} />
                         ) : null}
                       </div>
                     </td>
-                    <td data-l="Judul">{ev.judul}</td>
-                    <td data-l="Tanggal mulai">{formatDate(ev.tgl_mulai)}</td>
-                    <td data-l="Area">{ev.area}</td>
-                    <td data-l="Status">{getStatusBadge(ev.status)}</td>
-                    <td data-l="Aksi">
+                    <td className="nw" data-l="Judul">{ev.judul}</td>
+                    <td className="nw" data-l="Tanggal mulai">
+                      {ev.tgl_mulai ? formatDate(ev.tgl_mulai) : "Belum diumumkan"}
+                    </td>
+                    <td className="nw" data-l="Area">{ev.area}</td>
+                    <td className="nw" data-l="Status">{getStatusBadge(ev.status)}</td>
+                    <td className="nw" data-l="Aksi">
                       {renderRowActions("events", ev.id, ev.status, ev.judul)}
                     </td>
                   </tr>
@@ -1041,10 +1167,30 @@ export default function AdminDashboardClient({ initialData }: Props) {
     );
   };
 
+  // Sinkronisasi perubahan EventFormFields kembali ke state editFormData Admin
+  const handleAdminEventFormChange = (next: EventFormValue) => {
+    setEditFormData((prev) => ({
+      ...prev,
+      ...next,
+      kontak_whatsapp: next.whatsapp,
+      kontak_instagram: next.instagram,
+      kontak_sosmed_lain: next.extra_sosmed,
+      tgl_buka_daftar: next.tgl_buka || null,
+      tgl_tutup_daftar: next.pendaftaran_mode === "kuota" ? null : next.tgl_tutup || null,
+      link_maps: next.link_maps,
+      link_daftar: next.link_daftar,
+      link_guidebook: next.link_guidebook,
+    }));
+  };
+
   // ---------------------------------------------------------------------------
   // 2. HALAMAN FORM EVENT (Tambah / Edit)
   // ---------------------------------------------------------------------------
   const renderEventForm = () => {
+    const eventVal = normalizeEventFormFromRecord(
+      editFormData,
+      editFormData.status || "dipublikasikan"
+    );
     return (
       <div>
         <div className="hd">
@@ -1065,447 +1211,24 @@ export default function AdminDashboardClient({ initialData }: Props) {
         </div>
 
         <div className="card">
-          <div className="fr">
-            <div className="fg">
-              <label>Judul Event</label>
-              <input
-                value={editFormData.judul || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, judul: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg w">
-              <label>Deskripsi Event</label>
-              <textarea
-                rows={3}
-                value={editFormData.deskripsi || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, deskripsi: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Nama Organizer</label>
-              <input
-                value={editFormData.organizer || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, organizer: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Gambar Poster</label>
-              {editFormData.poster ? (
-                <div className="pv">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={editFormData.poster} alt="Poster" />
-                  <div className="ac">
-                    <label className="btn sc s" style={{ cursor: "pointer" }}>
-                      Ganti
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          handleImageUpload("poster", e.target.files[0])
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn rd s"
-                      onClick={() => setEditFormData({ ...editFormData, poster: "" })}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label className="up" style={{ display: "block" }}>
-                  PNG/JPG/WEBP maks. 5 MB, rasio 4:5
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) =>
-                      e.target.files?.[0] &&
-                      handleImageUpload("poster", e.target.files[0])
-                    }
-                  />
-                </label>
-              )}
-            </div>
-            <div className="fg">
-              <label>WhatsApp (link)</label>
-              <input
-                value={editFormData.kontak_whatsapp || editFormData.wa || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_whatsapp: e.target.value,
-                    wa: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Instagram (link)</label>
-              <input
-                value={editFormData.kontak_instagram || editFormData.ig || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_instagram: e.target.value,
-                    ig: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Tanggal Pembukaan Pendaftaran</label>
-              <input
-                type="date"
-                value={editFormData.tgl_buka_daftar || editFormData.tgl_buka || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    tgl_buka_daftar: e.target.value,
-                    tgl_buka: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Tanggal Penutupan Pendaftaran</label>
-              <input
-                type="date"
-                value={editFormData.tgl_tutup_daftar || editFormData.tgl_tutup || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    tgl_tutup_daftar: e.target.value,
-                    tgl_tutup: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Tanggal &amp; Jam Mulai Event *</label>
-              <div className="two">
-                <input
-                  type="date"
-                  value={getWibDateVal(editFormData.tgl_mulai)}
-                  onChange={(e) => {
-                    const jam = getWibTimeVal(editFormData.tgl_mulai, editFormData.jam_mulai);
-                    setEditFormData({
-                      ...editFormData,
-                      tgl_mulai: mergeWibDateTime(e.target.value, jam),
-                      jam_mulai: jam,
-                    });
-                  }}
-                />
-                <input
-                  type="time"
-                  aria-label="Jam Mulai Event (WIB)"
-                  value={getWibTimeVal(editFormData.tgl_mulai, editFormData.jam_mulai)}
-                  onChange={(e) => {
-                    const tgl = getWibDateVal(editFormData.tgl_mulai);
-                    setEditFormData({
-                      ...editFormData,
-                      jam_mulai: e.target.value,
-                      tgl_mulai: mergeWibDateTime(tgl, e.target.value),
-                    });
-                  }}
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Tanggal &amp; Jam Selesai Event *</label>
-              <div className="two">
-                <input
-                  type="date"
-                  value={getWibDateVal(editFormData.tgl_selesai)}
-                  onChange={(e) => {
-                    const jam = getWibTimeVal(editFormData.tgl_selesai, editFormData.jam_selesai);
-                    setEditFormData({
-                      ...editFormData,
-                      tgl_selesai: mergeWibDateTime(e.target.value, jam),
-                      jam_selesai: jam,
-                    });
-                  }}
-                />
-                <input
-                  type="time"
-                  aria-label="Jam Selesai Event (WIB)"
-                  value={getWibTimeVal(editFormData.tgl_selesai, editFormData.jam_selesai)}
-                  onChange={(e) => {
-                    const tgl = getWibDateVal(editFormData.tgl_selesai);
-                    setEditFormData({
-                      ...editFormData,
-                      jam_selesai: e.target.value,
-                      tgl_selesai: mergeWibDateTime(tgl, e.target.value),
-                    });
-                  }}
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Alamat Lengkap</label>
-              <input
-                value={editFormData.alamat || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, alamat: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Link Google Maps</label>
-              <input
-                value={editFormData.link_maps || editFormData.maps || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    link_maps: e.target.value,
-                    maps: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Area</label>
-              <select
-                value={editFormData.area || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, area: e.target.value })
-                }
-              >
-                <option value="">Pilih…</option>
-                {AREA_LIST.map((ar) => (
-                  <option key={ar} value={ar}>
-                    {ar}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fg">
-              <label>Wilayah</label>
-              <div className="two">
-                <input
-                  placeholder="Kecamatan"
-                  value={editFormData.kecamatan || editFormData.kec || ""}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kecamatan: e.target.value,
-                      kec: e.target.value,
-                    })
-                  }
-                />
-                <input
-                  placeholder="Kabupaten/Kota"
-                  value={editFormData.kabupaten || editFormData.kab || "Kota Surabaya"}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kabupaten: e.target.value,
-                      kab: e.target.value,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Jenis Event</label>
-              <select
-                value={editFormData.jenis_event || editFormData.jenis || "Fun Run"}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    jenis_event: e.target.value,
-                    jenis: e.target.value,
-                  })
-                }
-              >
-                {JENIS_EVENT_LIST.map((je) => (
-                  <option key={je} value={je}>
-                    {je}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fg">
-              <label>Status</label>
-              <select
-                value={
-                  editFormData.status === "menunggu_review"
-                    ? "Menunggu review"
-                    : editFormData.status === "diarsipkan"
-                    ? "Diarsipkan"
-                    : editFormData.status === "ditolak"
-                    ? "Ditolak"
-                    : "Dipublikasikan"
-                }
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    status: e.target.value.toLowerCase().replace(" ", "_"),
-                  })
-                }
-              >
-                <option value="Dipublikasikan">Dipublikasikan</option>
-                <option value="Menunggu review">Menunggu review</option>
-                <option value="Diarsipkan">Diarsipkan</option>
-                <option value="Ditolak">Ditolak</option>
-              </select>
-            </div>
-            <div className="fg w">
-              <label>Kategori Jarak</label>
-              <div className="chips" style={{ margin: 0 }}>
-                {["5K", "10K", "21K", "42K"].map((cat) => {
-                  const selectedCats: string[] = Array.isArray(editFormData.kategori_jarak)
-                    ? editFormData.kategori_jarak
-                    : Array.isArray(editFormData.kategori)
-                    ? editFormData.kategori
-                    : [];
-                  const isSelected = selectedCats.includes(cat);
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`chip ${isSelected ? "on" : ""}`}
-                      onClick={() => {
-                        const next = isSelected
-                          ? selectedCats.filter((c) => c !== cat)
-                          : [...selectedCats, cat];
-                        setEditFormData({
-                          ...editFormData,
-                          kategori_jarak: next,
-                          kategori: next,
-                        });
-                      }}
-                    >
-                      {cat}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="fg w">
-              <label>Biaya Registrasi (Rp)</label>
-              <div className="two">
-                {["5K", "10K", "21K", "42K"].map((cat) => {
-                  const biayaObj =
-                    typeof editFormData.biaya === "object" && editFormData.biaya !== null
-                      ? editFormData.biaya
-                      : {};
-                  const val =
-                    biayaObj[cat] != null
-                      ? biayaObj[cat]
-                      : Array.isArray(editFormData.biaya)
-                      ? editFormData.biaya.find((b: { kategori: string; nominal: number }) => b.kategori === cat)?.nominal || ""
-                      : "";
-                  return (
-                    <div key={cat} className="fx" style={{ marginBottom: "6px" }}>
-                      <label style={{ minWidth: "44px" }}>{cat}</label>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="Rp (isi 0 jika gratis)"
-                        value={val}
-                        onChange={(e) => {
-                          const nextBiaya = { ...biayaObj, [cat]: Number(e.target.value) || 0 };
-                          setEditFormData({ ...editFormData, biaya: nextBiaya });
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="fg w">
-              <label>Fasilitas dan Benefit</label>
-              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
-                <input
-                  id="inp-ev-benefit"
-                  placeholder="Mis. Medali finisher, Jersey, Snack"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      const val = (e.currentTarget.value || "").trim();
-                      if (val) {
-                        const cur = Array.isArray(editFormData.benefit) ? editFormData.benefit : [];
-                        setEditFormData({ ...editFormData, benefit: [...cur, val] });
-                        e.currentTarget.value = "";
-                      }
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn s"
-                  onClick={() => {
-                    const inp = document.getElementById("inp-ev-benefit") as HTMLInputElement;
-                    if (inp && inp.value.trim()) {
-                      const cur = Array.isArray(editFormData.benefit) ? editFormData.benefit : [];
-                      setEditFormData({ ...editFormData, benefit: [...cur, inp.value.trim()] });
-                      inp.value = "";
-                    }
-                  }}
-                >
-                  Tambah
-                </button>
-              </div>
-              <ul className="bl">
-                {(Array.isArray(editFormData.benefit) ? editFormData.benefit : []).map(
-                  (item: string, idx: number) => (
-                    <li key={idx}>
-                      <span>{item}</span>
-                      <button
-                        type="button"
-                        aria-label="Hapus"
-                        onClick={() => {
-                          const cur = Array.isArray(editFormData.benefit) ? editFormData.benefit : [];
-                          setEditFormData({
-                            ...editFormData,
-                            benefit: cur.filter((_: string, i: number) => i !== idx),
-                          });
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  )
-                )}
-              </ul>
-            </div>
-            <div className="fg">
-              <label>Link Pendaftaran</label>
-              <input
-                value={editFormData.link_daftar || editFormData.daftar || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    link_daftar: e.target.value,
-                    daftar: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Link Guidebook (opsional)</label>
-              <input
-                value={editFormData.link_guidebook || editFormData.guidebook || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    link_guidebook: e.target.value,
-                    guidebook: e.target.value,
-                  })
-                }
-              />
-            </div>
+          <div className="fr fr-single">
+            <EventFormFields
+              mode="admin"
+              value={eventVal}
+              onChange={handleAdminEventFormChange}
+              availableJenis={availableEventJenis}
+              onJenisAdded={(nama) =>
+                setAvailableEventJenis((prev) =>
+                  prev.some((j) => j.toLowerCase() === nama.toLowerCase())
+                    ? prev
+                    : [...prev, nama]
+                )
+              }
+              errors={eventErrors}
+              showErrors={eventShowErrors}
+              showStatus={true}
+              onAdminUploadPoster={(file) => void handleImageUpload("poster", file)}
+            />
           </div>
         </div>
 
@@ -1593,7 +1316,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
 
         {filteredKomunitas.length ? (
           <div className="card t">
-            <table>
+            <table className="tbl-content">
               <thead>
                 <tr>
                   <th></th>
@@ -1609,17 +1332,17 @@ export default function AdminDashboardClient({ initialData }: Props) {
                   <tr key={km.id}>
                     <td data-l="Miniatur">
                       <div className="th f">
-                        {km.foto ? (
+                        {isRealImageUrl(km.foto) ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={km.foto} alt={km.nama} />
                         ) : null}
                       </div>
                     </td>
-                    <td data-l="Nama">{km.nama}</td>
-                    <td data-l="Area">{km.area}</td>
-                    <td data-l="Jumlah anggota">{km.jumlah_anggota}</td>
-                    <td data-l="Status">{getStatusBadge(km.status)}</td>
-                    <td data-l="Aksi">
+                    <td className="nw" data-l="Nama">{km.nama}</td>
+                    <td className="nw" data-l="Area">{km.area}</td>
+                    <td className="nw" data-l="Jumlah anggota">{km.jumlah_anggota}</td>
+                    <td className="nw" data-l="Status">{getStatusBadge(km.status)}</td>
+                    <td className="nw" data-l="Aksi">
                       {renderRowActions("komunitas", km.id, km.status, km.nama)}
                     </td>
                   </tr>
@@ -1636,10 +1359,37 @@ export default function AdminDashboardClient({ initialData }: Props) {
     );
   };
 
+  // Sinkronisasi perubahan KomunitasFormFields kembali ke editFormData Admin
+  const handleAdminKomunitasFormChange = (next: KomunitasFormValue) => {
+    setEditFormData((prev) => ({
+      ...prev,
+      ...next,
+      keanggotaan: next.keanggotaan === "Khusus" ? "khusus" : "umum",
+      kontak_whatsapp: next.whatsapp,
+      kontak_instagram: next.instagram,
+      kontak_email: next.email,
+      kontak_website: next.website,
+      kontak_sosmed_lain: next.extra_sosmed,
+    }));
+  };
+
+  // Sinkronisasi perubahan LokasiFormFields kembali ke editFormData Admin
+  const handleAdminLokasiFormChange = (next: LokasiFormValue) => {
+    setEditFormData((prev) => ({
+      ...prev,
+      ...next,
+      mapsUrl: next.link_maps,
+    }));
+  };
+
   // ---------------------------------------------------------------------------
   // 4. HALAMAN FORM KOMUNITAS (Tambah / Edit)
   // ---------------------------------------------------------------------------
   const renderKomunitasForm = () => {
+    const komunitasVal = normalizeKomunitasFormFromRecord(
+      editFormData,
+      editFormData.status || "dipublikasikan"
+    );
     return (
       <div>
         <div className="hd">
@@ -1660,366 +1410,18 @@ export default function AdminDashboardClient({ initialData }: Props) {
         </div>
 
         <div className="card">
-          <div className="fr">
-            <div className="fg">
-              <label>Nama Komunitas</label>
-              <input
-                value={editFormData.nama || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, nama: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg w">
-              <label>Deskripsi</label>
-              <textarea
-                rows={3}
-                value={editFormData.deskripsi || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, deskripsi: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Foto Komunitas (foto bersama)</label>
-              {editFormData.foto ? (
-                <div className="pv">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={editFormData.foto} alt="Foto Komunitas" />
-                  <div className="ac">
-                    <label className="btn sc s" style={{ cursor: "pointer" }}>
-                      Ganti
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          handleImageUpload("foto", e.target.files[0])
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn rd s"
-                      onClick={() => setEditFormData({ ...editFormData, foto: "" })}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label className="up" style={{ display: "block" }}>
-                  Unggah foto bersama (PNG/JPG/WEBP maks. 5 MB)
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) =>
-                      e.target.files?.[0] &&
-                      handleImageUpload("foto", e.target.files[0])
-                    }
-                  />
-                </label>
-              )}
-            </div>
-            <div className="fg">
-              <label>Logo Komunitas</label>
-              {editFormData.logo ? (
-                <div className="pv">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={editFormData.logo} alt="Logo" />
-                  <div className="ac">
-                    <label className="btn sc s" style={{ cursor: "pointer" }}>
-                      Ganti
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          handleImageUpload("logo", e.target.files[0])
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn rd s"
-                      onClick={() => setEditFormData({ ...editFormData, logo: "" })}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label className="up" style={{ display: "block" }}>
-                  Unggah logo komunitas (PNG/JPG/WEBP maks. 5 MB)
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) =>
-                      e.target.files?.[0] &&
-                      handleImageUpload("logo", e.target.files[0])
-                    }
-                  />
-                </label>
-              )}
-            </div>
-            <div className="fg">
-              <label>Area</label>
-              <select
-                value={editFormData.area || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, area: e.target.value })
-                }
-              >
-                <option value="">Pilih…</option>
-                {AREA_LIST.map((ar) => (
-                  <option key={ar} value={ar}>
-                    {ar}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fg">
-              <label>Wilayah</label>
-              <div className="two">
-                <input
-                  placeholder="Kecamatan"
-                  value={editFormData.kecamatan || editFormData.kec || ""}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kecamatan: e.target.value,
-                      kec: e.target.value,
-                    })
-                  }
-                />
-                <input
-                  placeholder="Kabupaten/Kota"
-                  value={editFormData.kabupaten || editFormData.kab || "Kota Surabaya"}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kabupaten: e.target.value,
-                      kab: e.target.value,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Jumlah Anggota</label>
-              <input
-                type="number"
-                min="0"
-                value={editFormData.jumlah_anggota || editFormData.anggota || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    jumlah_anggota: e.target.value,
-                    anggota: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Status</label>
-              <select
-                value={
-                  editFormData.status === "menunggu_review"
-                    ? "Menunggu review"
-                    : editFormData.status === "diarsipkan"
-                    ? "Diarsipkan"
-                    : editFormData.status === "ditolak"
-                    ? "Ditolak"
-                    : "Dipublikasikan"
-                }
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    status: e.target.value.toLowerCase().replace(" ", "_"),
-                  })
-                }
-              >
-                <option value="Dipublikasikan">Dipublikasikan</option>
-                <option value="Menunggu review">Menunggu review</option>
-                <option value="Diarsipkan">Diarsipkan</option>
-                <option value="Ditolak">Ditolak</option>
-              </select>
-            </div>
-            <div className="fg">
-              <label>Keanggotaan</label>
-              <select
-                value={
-                  editFormData.keanggotaan === "khusus" ||
-                  editFormData.keanggotaan === "Khusus"
-                    ? "Khusus"
-                    : "Terbuka untuk umum"
-                }
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    keanggotaan: e.target.value === "Khusus" ? "khusus" : "umum",
-                  })
-                }
-              >
-                <option value="Terbuka untuk umum">Terbuka untuk umum</option>
-                <option value="Khusus">Khusus</option>
-              </select>
-              {(editFormData.keanggotaan === "khusus" ||
-                editFormData.keanggotaan === "Khusus") && (
-                <input
-                  style={{ marginTop: "8px" }}
-                  placeholder="Penjelasan bila Khusus"
-                  value={editFormData.keanggotaan_ket || editFormData.ket || ""}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      keanggotaan_ket: e.target.value,
-                      ket: e.target.value,
-                    })
-                  }
-                />
-              )}
-            </div>
-            <div className="fg">
-              <label>Jadwal: Hari (dari – sampai)</label>
-              <div className="two">
-                <input
-                  placeholder="Hari mulai (mis. Sabtu)"
-                  value={editFormData.hari1 || ""}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, hari1: e.target.value })
-                  }
-                />
-                <input
-                  placeholder="Hari selesai (opsional)"
-                  value={editFormData.hari2 || ""}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, hari2: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Jadwal: Jam (mulai – selesai)</label>
-              <div className="two">
-                <input
-                  type="time"
-                  value={editFormData.jam1 || "05:30"}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, jam1: e.target.value })
-                  }
-                />
-                <input
-                  type="time"
-                  value={editFormData.jam2 || "07:00"}
-                  onChange={(e) =>
-                    setEditFormData({ ...editFormData, jam2: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-            <div className="fg">
-              <label>Jadwal: Jarak (km)</label>
-              <input
-                placeholder="Mis. 5"
-                value={editFormData.jarak || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, jarak: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Jadwal: Target Pace</label>
-              <input
-                placeholder="Mis. 6:30/km atau Fleksibel"
-                value={editFormData.pace || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, pace: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Lokasi Kumpul: Alamat Lengkap</label>
-              <input
-                value={editFormData.lokasi_kumpul || editFormData.kumpul || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    lokasi_kumpul: e.target.value,
-                    kumpul: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Lokasi Kumpul: Link Google Maps</label>
-              <input
-                value={editFormData.lokasi_kumpul_maps || editFormData.kmaps || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    lokasi_kumpul_maps: e.target.value,
-                    kmaps: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>WhatsApp (link)</label>
-              <input
-                value={editFormData.kontak_whatsapp || editFormData.wa || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_whatsapp: e.target.value,
-                    wa: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Instagram (link)</label>
-              <input
-                value={editFormData.kontak_instagram || editFormData.ig || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_instagram: e.target.value,
-                    ig: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Email Komunitas</label>
-              <input
-                value={editFormData.kontak_email || editFormData.email || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_email: e.target.value,
-                    email: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Website Komunitas</label>
-              <input
-                value={editFormData.kontak_website || editFormData.website || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    kontak_website: e.target.value,
-                    website: e.target.value,
-                  })
-                }
-              />
-            </div>
+          <div className="fr fr-single">
+            <KomunitasFormFields
+              mode="admin"
+              value={komunitasVal}
+              onChange={handleAdminKomunitasFormChange}
+              errors={komunitasErrors}
+              showErrors={komunitasShowErrors}
+              showStatus={true}
+              onAdminUploadFile={(field, file) =>
+                void handleImageUpload(field, file)
+              }
+            />
           </div>
         </div>
 
@@ -2109,7 +1511,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
 
         {filteredLokasi.length ? (
           <div className="card t">
-            <table>
+            <table className="tbl-content">
               <thead>
                 <tr>
                   <th></th>
@@ -2126,20 +1528,20 @@ export default function AdminDashboardClient({ initialData }: Props) {
                   <tr key={lk.id}>
                     <td data-l="Miniatur">
                       <div className="th f">
-                        {lk.foto ? (
+                        {isRealImageUrl(lk.foto) ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={lk.foto} alt={lk.nama} />
                         ) : null}
                       </div>
                     </td>
-                    <td data-l="Nama">{lk.nama}</td>
+                    <td className="nw" data-l="Nama">{lk.nama}</td>
                     <td data-l="Alamat">{lk.alamat}</td>
-                    <td data-l="Area">{lk.area}</td>
-                    <td data-l="Koordinat (lat, lng)">
+                    <td className="nw" data-l="Area">{lk.area}</td>
+                    <td className="nw" data-l="Koordinat (lat, lng)">
                       {lk.lat != null ? `${lk.lat}, ${lk.lng}` : "-"}
                     </td>
-                    <td data-l="Status">{getStatusBadge(lk.status)}</td>
-                    <td data-l="Aksi">
+                    <td className="nw" data-l="Status">{getStatusBadge(lk.status)}</td>
+                    <td className="nw" data-l="Aksi">
                       {renderRowActions("tempat_lari", lk.id, lk.status, lk.nama)}
                     </td>
                   </tr>
@@ -2160,6 +1562,10 @@ export default function AdminDashboardClient({ initialData }: Props) {
   // 6. HALAMAN FORM LOKASI LARI (Tambah / Edit dengan Peta Leaflet + Nominatim)
   // ---------------------------------------------------------------------------
   const renderLokasiForm = () => {
+    const lokasiVal = normalizeLokasiFormFromRecord(
+      editFormData,
+      editFormData.status || "dipublikasikan"
+    );
     return (
       <div>
         <div className="hd">
@@ -2180,333 +1586,19 @@ export default function AdminDashboardClient({ initialData }: Props) {
         </div>
 
         <div className="card">
-          <div className="fr">
-            <div className="fg">
-              <label>Nama Tempat</label>
-              <input
-                value={editFormData.nama || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, nama: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Alamat Lengkap</label>
-              <input
-                value={editFormData.alamat || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, alamat: e.target.value })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Link Google Maps</label>
-              <input
-                value={editFormData.link_maps || editFormData.maps || ""}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    link_maps: e.target.value,
-                    maps: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Foto Tempat Lari</label>
-              {editFormData.foto ? (
-                <div className="pv">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={editFormData.foto} alt="Foto Tempat" />
-                  <div className="ac">
-                    <label className="btn sc s" style={{ cursor: "pointer" }}>
-                      Ganti
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          handleImageUpload("foto", e.target.files[0])
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn rd s"
-                      onClick={() => setEditFormData({ ...editFormData, foto: "" })}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <label className="up" style={{ display: "block" }}>
-                  Unggah foto tempat lari (PNG/JPG/WEBP maks. 5 MB)
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) =>
-                      e.target.files?.[0] &&
-                      handleImageUpload("foto", e.target.files[0])
-                    }
-                  />
-                </label>
-              )}
-            </div>
-            <div className="fg">
-              <label>Jam Buka</label>
-              <input
-                type="time"
-                value={editFormData.jam_buka || editFormData.buka || "05:00"}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    jam_buka: e.target.value,
-                    buka: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Jam Tutup</label>
-              <input
-                type="time"
-                value={editFormData.jam_tutup || editFormData.tutup || "21:00"}
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    jam_tutup: e.target.value,
-                    tutup: e.target.value,
-                  })
-                }
-              />
-            </div>
-            <div className="fg">
-              <label>Tingkat Keramaian</label>
-              <select
-                value={editFormData.keramaian || "sedang"}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, keramaian: e.target.value })
-                }
-              >
-                <option value="sepi">Sepi</option>
-                <option value="sedang">Sedang</option>
-                <option value="ramai">Ramai</option>
-              </select>
-            </div>
-            <div className="fg">
-              <label>Status</label>
-              <select
-                value={
-                  editFormData.status === "menunggu_review"
-                    ? "Menunggu review"
-                    : editFormData.status === "diarsipkan"
-                    ? "Diarsipkan"
-                    : editFormData.status === "ditolak"
-                    ? "Ditolak"
-                    : "Dipublikasikan"
-                }
-                onChange={(e) =>
-                  setEditFormData({
-                    ...editFormData,
-                    status: e.target.value.toLowerCase().replace(" ", "_"),
-                  })
-                }
-              >
-                <option value="Dipublikasikan">Dipublikasikan</option>
-                <option value="Menunggu review">Menunggu review</option>
-                <option value="Diarsipkan">Diarsipkan</option>
-                <option value="Ditolak">Ditolak</option>
-              </select>
-            </div>
-            <div className="fg">
-              <label>Area</label>
-              <select
-                value={editFormData.area || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, area: e.target.value })
-                }
-              >
-                <option value="">Pilih…</option>
-                {AREA_LIST.map((ar) => (
-                  <option key={ar} value={ar}>
-                    {ar}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fg">
-              <label>Wilayah</label>
-              <div className="two">
-                <input
-                  placeholder="Kecamatan"
-                  value={editFormData.kecamatan || editFormData.kec || ""}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kecamatan: e.target.value,
-                      kec: e.target.value,
-                    })
-                  }
-                />
-                <input
-                  placeholder="Kabupaten/Kota"
-                  value={editFormData.kabupaten || editFormData.kab || "Kota Surabaya"}
-                  onChange={(e) =>
-                    setEditFormData({
-                      ...editFormData,
-                      kabupaten: e.target.value,
-                      kab: e.target.value,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            <div className="fg w">
-              <label>Parkir Kendaraan</label>
-              <div className="chips" style={{ margin: "0 0 8px" }}>
-                <button
-                  type="button"
-                  className={`chip ${
-                    editFormData.parkir_tipe === "Berbayar" || editFormData.parkir === "Berbayar"
-                      ? ""
-                      : "on"
-                  }`}
-                  onClick={() =>
-                    setEditFormData({
-                      ...editFormData,
-                      parkir_tipe: "Gratis",
-                      parkir: "Gratis",
-                    })
-                  }
-                >
-                  Gratis
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${
-                    editFormData.parkir_tipe === "Berbayar" || editFormData.parkir === "Berbayar"
-                      ? "on"
-                      : ""
-                  }`}
-                  onClick={() =>
-                    setEditFormData({
-                      ...editFormData,
-                      parkir_tipe: "Berbayar",
-                      parkir: "Berbayar",
-                    })
-                  }
-                >
-                  Berbayar
-                </button>
-              </div>
-              {(editFormData.parkir_tipe === "Berbayar" ||
-                editFormData.parkir === "Berbayar") && (
-                <div className="two">
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Tarif parkir (Rp)"
-                    value={editFormData.parkir_tarif || editFormData.tarif || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        parkir_tarif: Number(e.target.value) || 0,
-                        tarif: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                  <select
-                    value={
-                      editFormData.parkir_stnk ? "Perlu STNK" : "Tidak perlu STNK"
-                    }
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        parkir_stnk: e.target.value === "Perlu STNK",
-                      })
-                    }
-                  >
-                    <option value="Perlu STNK">Perlu STNK</option>
-                    <option value="Tidak perlu STNK">Tidak perlu STNK</option>
-                  </select>
-                </div>
-              )}
-            </div>
-            <div className="fg w">
-              <label>Fasilitas</label>
-              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
-                <input
-                  id="inp-loc-fasilitas"
-                  placeholder="Mis. Toilet, Musala, Penerangan, Jalur teduh"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      const val = (e.currentTarget.value || "").trim();
-                      if (val) {
-                        const cur = Array.isArray(editFormData.fasilitas)
-                          ? editFormData.fasilitas
-                          : [];
-                        setEditFormData({ ...editFormData, fasilitas: [...cur, val] });
-                        e.currentTarget.value = "";
-                      }
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn s"
-                  onClick={() => {
-                    const inp = document.getElementById(
-                      "inp-loc-fasilitas"
-                    ) as HTMLInputElement;
-                    if (inp && inp.value.trim()) {
-                      const cur = Array.isArray(editFormData.fasilitas)
-                        ? editFormData.fasilitas
-                        : [];
-                      setEditFormData({
-                        ...editFormData,
-                        fasilitas: [...cur, inp.value.trim()],
-                      });
-                      inp.value = "";
-                    }
-                  }}
-                >
-                  Tambah
-                </button>
-              </div>
-              <ul className="bl">
-                {(Array.isArray(editFormData.fasilitas) ? editFormData.fasilitas : []).map(
-                  (item: string, idx: number) => (
-                    <li key={idx}>
-                      <span>{item}</span>
-                      <button
-                        type="button"
-                        aria-label="Hapus"
-                        onClick={() => {
-                          const cur = Array.isArray(editFormData.fasilitas)
-                            ? editFormData.fasilitas
-                            : [];
-                          setEditFormData({
-                            ...editFormData,
-                            fasilitas: cur.filter(
-                              (_: string, i: number) => i !== idx
-                            ),
-                          });
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  )
-                )}
-              </ul>
-            </div>
+          <div className="fr fr-single">
+            <LokasiFormFields
+              mode="admin"
+              value={lokasiVal}
+              onChange={handleAdminLokasiFormChange}
+              errors={lokasiErrors}
+              showErrors={lokasiShowErrors}
+              showStatus={true}
+              onAdminUploadFoto={(file) => void handleImageUpload("foto", file)}
+            />
 
-            {/* SEKSI PETA INTERAKTIF LEAFLET + NOMINATIM */}
-            <div className="fg w">
+            {/* SEKSI PETA INTERAKTIF LEAFLET + NOMINATIM (tetap tersedia untuk Admin) */}
+            <div className="fg">
               <label>Titik di Peta (Leaflet + Esri World Street Map)</label>
               <AdminLocationPickerMap
                 lat={
@@ -2554,17 +1646,6 @@ export default function AdminDashboardClient({ initialData }: Props) {
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="fg w">
-              <label>Catatan</label>
-              <textarea
-                rows={2}
-                value={editFormData.catatan || ""}
-                onChange={(e) =>
-                  setEditFormData({ ...editFormData, catatan: e.target.value })
-                }
-              />
             </div>
           </div>
         </div>
@@ -2642,7 +1723,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
 
         {filteredBlog.length ? (
           <div className="card t">
-            <table>
+            <table className="tbl-content">
               <thead>
                 <tr>
                   <th></th>
@@ -2658,17 +1739,17 @@ export default function AdminDashboardClient({ initialData }: Props) {
                   <tr key={bp.id}>
                     <td data-l="Miniatur">
                       <div className="th b">
-                        {bp.gambar_sampul ? (
+                        {isRealImageUrl(bp.gambar_sampul) ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={bp.gambar_sampul} alt={bp.judul} />
                         ) : null}
                       </div>
                     </td>
-                    <td data-l="Judul">{bp.judul}</td>
-                    <td data-l="Kategori">{bp.kategori}</td>
-                    <td data-l="Tanggal terbit">{formatDate(bp.tanggal_terbit)}</td>
-                    <td data-l="Status">{getStatusBadge(bp.status)}</td>
-                    <td data-l="Aksi">
+                    <td className="nw" data-l="Judul">{bp.judul}</td>
+                    <td className="nw" data-l="Kategori">{bp.kategori}</td>
+                    <td className="nw" data-l="Tanggal terbit">{formatDate(bp.tanggal_terbit)}</td>
+                    <td className="nw" data-l="Status">{getStatusBadge(bp.status)}</td>
+                    <td className="nw" data-l="Aksi">
                       {renderRowActions("blog_posts", bp.id, bp.status, bp.judul)}
                     </td>
                   </tr>
@@ -2807,8 +1888,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
               <input
                 type="date"
                 value={
-                  editFormData.tanggal_terbit ||
-                  editFormData.tgl ||
+                  getWibDateVal(editFormData.tanggal_terbit || editFormData.tgl) ||
                   new Date().toISOString().split("T")[0]
                 }
                 onChange={(e) =>
@@ -3137,355 +2217,53 @@ export default function AdminDashboardClient({ initialData }: Props) {
         </div>
 
         <div className="card">
-          <div className="fr">
+          <div className="fr fr-single">
             {currentSub.jenis === "event" && (
-              <>
-                <div className="fg">
-                  <label>Judul Event</label>
-                  <input
-                    value={editFormData.judul || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, judul: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg w">
-                  <label>Deskripsi Event</label>
-                  <textarea
-                    rows={3}
-                    value={editFormData.deskripsi || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, deskripsi: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Nama Organizer</label>
-                  <input
-                    value={editFormData.organizer || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, organizer: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Gambar Poster</label>
-                  {editFormData.poster ? (
-                    <div className="pv">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={editFormData.poster} alt="Poster" />
-                      <div className="ac">
-                        <label className="btn sc s" style={{ cursor: "pointer" }}>
-                          Ganti
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            hidden
-                            onChange={(e) =>
-                              e.target.files?.[0] &&
-                              handleImageUpload("poster", e.target.files[0])
-                            }
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className="btn rd s"
-                          onClick={() => setEditFormData({ ...editFormData, poster: "" })}
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <label className="up" style={{ display: "block" }}>
-                      PNG/JPG/WEBP maks. 5 MB, rasio 4:5
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          handleImageUpload("poster", e.target.files[0])
-                        }
-                      />
-                    </label>
-                  )}
-                </div>
-                <div className="fg">
-                  <label>WhatsApp (link)</label>
-                  <input
-                    value={editFormData.kontak_whatsapp || editFormData.wa || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        kontak_whatsapp: e.target.value,
-                        wa: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Instagram (link)</label>
-                  <input
-                    value={editFormData.kontak_instagram || editFormData.ig || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        kontak_instagram: e.target.value,
-                        ig: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Tanggal &amp; Jam Mulai Event *</label>
-                  <div className="two">
-                    <input
-                      type="date"
-                      value={getWibDateVal(editFormData.tgl_mulai)}
-                      onChange={(e) => {
-                        const jam = getWibTimeVal(editFormData.tgl_mulai, editFormData.jam_mulai);
-                        setEditFormData({
-                          ...editFormData,
-                          tgl_mulai: mergeWibDateTime(e.target.value, jam),
-                          jam_mulai: jam,
-                        });
-                      }}
-                    />
-                    <input
-                      type="time"
-                      aria-label="Jam Mulai Event (WIB)"
-                      value={getWibTimeVal(editFormData.tgl_mulai, editFormData.jam_mulai)}
-                      onChange={(e) => {
-                        const tgl = getWibDateVal(editFormData.tgl_mulai);
-                        setEditFormData({
-                          ...editFormData,
-                          jam_mulai: e.target.value,
-                          tgl_mulai: mergeWibDateTime(tgl, e.target.value),
-                        });
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="fg">
-                  <label>Tanggal &amp; Jam Selesai Event *</label>
-                  <div className="two">
-                    <input
-                      type="date"
-                      value={getWibDateVal(editFormData.tgl_selesai)}
-                      onChange={(e) => {
-                        const jam = getWibTimeVal(editFormData.tgl_selesai, editFormData.jam_selesai);
-                        setEditFormData({
-                          ...editFormData,
-                          tgl_selesai: mergeWibDateTime(e.target.value, jam),
-                          jam_selesai: jam,
-                        });
-                      }}
-                    />
-                    <input
-                      type="time"
-                      aria-label="Jam Selesai Event (WIB)"
-                      value={getWibTimeVal(editFormData.tgl_selesai, editFormData.jam_selesai)}
-                      onChange={(e) => {
-                        const tgl = getWibDateVal(editFormData.tgl_selesai);
-                        setEditFormData({
-                          ...editFormData,
-                          jam_selesai: e.target.value,
-                          tgl_selesai: mergeWibDateTime(tgl, e.target.value),
-                        });
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="fg">
-                  <label>Alamat Lengkap</label>
-                  <input
-                    value={editFormData.alamat || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, alamat: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Link Google Maps</label>
-                  <input
-                    value={editFormData.link_maps || editFormData.maps || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        link_maps: e.target.value,
-                        maps: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Area</label>
-                  <select
-                    value={editFormData.area || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, area: e.target.value })
-                    }
-                  >
-                    <option value="">Pilih…</option>
-                    {AREA_LIST.map((ar) => (
-                      <option key={ar} value={ar}>
-                        {ar}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="fg">
-                  <label>Jenis Event</label>
-                  <select
-                    value={editFormData.jenis_event || editFormData.jenis || "Fun Run"}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        jenis_event: e.target.value,
-                        jenis: e.target.value,
-                      })
-                    }
-                  >
-                    {JENIS_EVENT_LIST.map((je) => (
-                      <option key={je} value={je}>
-                        {je}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </>
+              <EventFormFields
+                mode="admin"
+                value={normalizeEventFormFromRecord(editFormData)}
+                onChange={handleAdminEventFormChange}
+                availableJenis={availableEventJenis}
+                onJenisAdded={(nama) =>
+                  setAvailableEventJenis((prev) =>
+                    prev.some((j) => j.toLowerCase() === nama.toLowerCase())
+                      ? prev
+                      : [...prev, nama]
+                  )
+                }
+                errors={eventErrors}
+                showErrors={eventShowErrors}
+                showStatus={false}
+                onAdminUploadPoster={(file) => void handleImageUpload("poster", file)}
+              />
             )}
 
             {currentSub.jenis === "komunitas" && (
-              <>
-                <div className="fg">
-                  <label>Nama Komunitas</label>
-                  <input
-                    value={editFormData.nama || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, nama: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg w">
-                  <label>Deskripsi</label>
-                  <textarea
-                    rows={3}
-                    value={editFormData.deskripsi || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, deskripsi: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Area</label>
-                  <select
-                    value={editFormData.area || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, area: e.target.value })
-                    }
-                  >
-                    <option value="">Pilih…</option>
-                    {AREA_LIST.map((ar) => (
-                      <option key={ar} value={ar}>
-                        {ar}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="fg">
-                  <label>Lokasi Kumpul: Alamat Lengkap</label>
-                  <input
-                    value={editFormData.lokasi_kumpul || editFormData.kumpul || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        lokasi_kumpul: e.target.value,
-                        kumpul: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>WhatsApp (link)</label>
-                  <input
-                    value={editFormData.kontak_whatsapp || editFormData.wa || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        kontak_whatsapp: e.target.value,
-                        wa: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Instagram (link)</label>
-                  <input
-                    value={editFormData.kontak_instagram || editFormData.ig || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        kontak_instagram: e.target.value,
-                        ig: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-              </>
+              <KomunitasFormFields
+                mode="admin"
+                value={normalizeKomunitasFormFromRecord(editFormData)}
+                onChange={handleAdminKomunitasFormChange}
+                errors={komunitasErrors}
+                showErrors={komunitasShowErrors}
+                showStatus={false}
+                onAdminUploadFile={(field, file) =>
+                  void handleImageUpload(field, file)
+                }
+              />
             )}
 
             {currentSub.jenis === "lokasi" && (
               <>
+                <LokasiFormFields
+                  mode="admin"
+                  value={normalizeLokasiFormFromRecord(editFormData)}
+                  onChange={handleAdminLokasiFormChange}
+                  errors={lokasiErrors}
+                  showErrors={lokasiShowErrors}
+                  showStatus={false}
+                  onAdminUploadFoto={(file) => void handleImageUpload("foto", file)}
+                />
                 <div className="fg">
-                  <label>Nama Tempat</label>
-                  <input
-                    value={editFormData.nama || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, nama: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Alamat Lengkap</label>
-                  <input
-                    value={editFormData.alamat || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, alamat: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Link Google Maps</label>
-                  <input
-                    value={editFormData.link_maps || editFormData.maps || ""}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        link_maps: e.target.value,
-                        maps: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="fg">
-                  <label>Area</label>
-                  <select
-                    value={editFormData.area || ""}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, area: e.target.value })
-                    }
-                  >
-                    <option value="">Pilih…</option>
-                    {AREA_LIST.map((ar) => (
-                      <option key={ar} value={ar}>
-                        {ar}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="fg w">
                   <label>Titik di Peta (Leaflet + Esri World Street Map)</label>
                   <AdminLocationPickerMap
                     lat={
@@ -3927,6 +2705,368 @@ export default function AdminDashboardClient({ initialData }: Props) {
             <div className="empty">Belum ada pengajuan baru</div>
           </div>
         )}
+      </div>
+    );
+  };
+
+  const renderHeaderAdmin = () => {
+    const slides = headerSlidesMap[headerTab] || [];
+
+    const updateSlide = (
+      idx: number,
+      patch: Partial<AdminHeaderSlideItem>
+    ) => {
+      setHeaderSlidesMap((prev) => {
+        const list = [...(prev[headerTab] || [])];
+        if (!list[idx]) return prev;
+        list[idx] = { ...list[idx], ...patch };
+        return { ...prev, [headerTab]: list };
+      });
+    };
+
+    const moveSlide = (idx: number, dir: -1 | 1) => {
+      setHeaderSlidesMap((prev) => {
+        const list = [...(prev[headerTab] || [])];
+        const target = idx + dir;
+        if (target < 0 || target >= list.length) return prev;
+        const temp = list[idx];
+        list[idx] = list[target];
+        list[target] = temp;
+        return { ...prev, [headerTab]: list };
+      });
+    };
+
+    const removeSlide = (idx: number) => {
+      setHeaderSlidesMap((prev) => {
+        const list = (prev[headerTab] || []).filter((_, i) => i !== idx);
+        return { ...prev, [headerTab]: list };
+      });
+    };
+
+    const addSlide = () => {
+      setHeaderSlidesMap((prev) => {
+        const list = [...(prev[headerTab] || [])];
+        list.push({
+          halaman: headerTab,
+          urutan: list.length + 1,
+          poster: "",
+          judul: "",
+          deskripsi: "",
+          tombol_teks: "",
+          tombol_tautan: "",
+          latar_mode: "warna",
+          latar_gambar: "",
+        });
+        return { ...prev, [headerTab]: list };
+      });
+    };
+
+    const handleHeaderUpload = async (
+      idx: number,
+      field: "poster" | "latar_gambar",
+      file: File
+    ) => {
+      if (!file) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+        showToast("Gambar harus PNG, JPG, atau WEBP.");
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast("Ukuran gambar maksimal 5 MB.");
+        return;
+      }
+      const res = await uploadMedia(file, "headers", currentUser.id);
+      if (res.success && res.url) {
+        updateSlide(
+          idx,
+          field === "latar_gambar"
+            ? { latar_mode: "gambar", latar_gambar: res.url }
+            : { poster: res.url }
+        );
+        showToast("Gambar berhasil diunggah.");
+      } else {
+        showToast(res.error || "Gagal mengunggah gambar ke storage.");
+      }
+    };
+
+    const handleSaveHeader = () => {
+      const pageLabel =
+        HEADER_PAGES.find((p) => p.key === headerTab)?.label || headerTab;
+      const list = headerSlidesMap[headerTab] || [];
+      startTransition(async () => {
+        const res = await saveAdminHeaderSlides(headerTab, list);
+        if (res.success) {
+          if (res.slides) {
+            setHeaderSlidesMap((prev) => ({
+              ...prev,
+              [headerTab]: res.slides!,
+            }));
+          }
+          showToast(`Header ${pageLabel} disimpan`);
+        } else {
+          showToast(res.error || "Gagal menyimpan header.");
+        }
+      });
+    };
+
+    return (
+      <div>
+        <p className="mut" style={{ maxWidth: "760px", marginBottom: "14px" }}>
+          Atur header carousel tiap halaman publik secara terpisah. Header di
+          halaman publik mengikuti perubahan setelah disimpan.
+        </p>
+
+        {/* Tab Halaman Publik */}
+        <div className="chips">
+          {HEADER_PAGES.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`chip ${headerTab === p.key ? "on" : ""}`}
+              onClick={() => setHeaderTab(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Daftar Slide Halaman Terpilih */}
+        {slides.length > 0 ? (
+          slides.map((x, i) => (
+            <div
+              key={x.id ?? `new-${i}`}
+              className="card hds"
+              style={{ marginBottom: "14px", maxWidth: "760px" }}
+            >
+              <div className="hd">
+                <h3>Slide {i + 1}</h3>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={i === 0}
+                    aria-label="Naikkan urutan"
+                    onClick={() => moveSlide(i, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={i === slides.length - 1}
+                    aria-label="Turunkan urutan"
+                    onClick={() => moveSlide(i, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="chip"
+                    aria-label="Hapus slide"
+                    onClick={() => removeSlide(i)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <div className="fr fr-single">
+                {/* Poster Sisi Kiri (opsional) */}
+                <div className="fg">
+                  <label>Poster sisi kiri (opsional)</label>
+                  {isRealImageUrl(x.poster) ? (
+                    <div className="pv">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={x.poster} alt={`Poster Slide ${i + 1}`} />
+                      <div className="ac">
+                        <label className="btn sc s" style={{ cursor: "pointer" }}>
+                          Ganti
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleHeaderUpload(i, "poster", f);
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn rd s"
+                          onClick={() => updateSlide(i, { poster: "" })}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="up" style={{ display: "block" }}>
+                      Unggah poster (PNG/JPG/WEBP, maks. 5 MB)
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleHeaderUpload(i, "poster", f);
+                        }}
+                      />
+                    </label>
+                  )}
+                  <small className="mut">
+                    Bila tidak diunggah, sisi kiri tidak ditampilkan.
+                  </small>
+                </div>
+
+                {/* Judul */}
+                <div className="fg">
+                  <label>Judul</label>
+                  <input
+                    value={x.judul}
+                    onChange={(e) => updateSlide(i, { judul: e.target.value })}
+                  />
+                </div>
+
+                {/* Deskripsi */}
+                <div className="fg">
+                  <label>Deskripsi</label>
+                  <textarea
+                    rows={3}
+                    value={x.deskripsi}
+                    onChange={(e) =>
+                      updateSlide(i, { deskripsi: e.target.value })
+                    }
+                  />
+                </div>
+
+                {/* Tulisan Tombol */}
+                <div className="fg">
+                  <label>Tulisan tombol</label>
+                  <input
+                    value={x.tombol_teks}
+                    onChange={(e) =>
+                      updateSlide(i, { tombol_teks: e.target.value })
+                    }
+                  />
+                </div>
+
+                {/* Tautan Tombol */}
+                <div className="fg">
+                  <label>Tautan tombol</label>
+                  <input
+                    value={x.tombol_tautan}
+                    placeholder="Mis. /event atau https://..."
+                    onChange={(e) =>
+                      updateSlide(i, { tombol_tautan: e.target.value })
+                    }
+                  />
+                </div>
+
+                {/* Latar Header */}
+                <div className="fg">
+                  <label>Latar header</label>
+                  <select
+                    value={x.latar_mode === "gambar" ? "gambar" : "warna"}
+                    onChange={(e) =>
+                      updateSlide(i, {
+                        latar_mode:
+                          e.target.value === "gambar" ? "gambar" : "warna",
+                      })
+                    }
+                  >
+                    <option value="warna">Tetap pakai latar warna sekarang</option>
+                    <option value="gambar">Unggah gambar sebagai latar</option>
+                  </select>
+
+                  {x.latar_mode === "gambar" && (
+                    <div className="hdbgi" style={{ marginTop: "8px" }}>
+                      {isRealImageUrl(x.latar_gambar) ? (
+                        <div className="pv">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={x.latar_gambar}
+                            alt={`Latar Slide ${i + 1}`}
+                          />
+                          <div className="ac">
+                            <label
+                              className="btn sc s"
+                              style={{ cursor: "pointer" }}
+                            >
+                              Ganti
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                hidden
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f)
+                                    void handleHeaderUpload(
+                                      i,
+                                      "latar_gambar",
+                                      f
+                                    );
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className="btn rd s"
+                              onClick={() =>
+                                updateSlide(i, { latar_gambar: "" })
+                              }
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className="up" style={{ display: "block" }}>
+                          Unggah gambar latar (PNG/JPG/WEBP, maks. 5 MB)
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f)
+                                void handleHeaderUpload(i, "latar_gambar", f);
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div
+            className="card"
+            style={{ maxWidth: "760px", marginBottom: "14px" }}
+          >
+            <p className="mut" style={{ margin: 0 }}>
+              Belum ada slide untuk halaman ini. Halaman publik memakai header
+              bawaan.
+            </p>
+          </div>
+        )}
+
+        {/* Tombol Tambah Slide & Simpan */}
+        <div className="fbar" style={{ maxWidth: "760px" }}>
+          <button type="button" className="btn sc" onClick={addSlide}>
+            + Tambah Slide
+          </button>
+          <button
+            type="button"
+            className="btn gr"
+            disabled={isPending}
+            onClick={handleSaveHeader}
+          >
+            {isPending ? "Menyimpan..." : "Simpan Header"}
+          </button>
+        </div>
       </div>
     );
   };
@@ -4508,6 +3648,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
           {activeTab === "lokasi-form" && renderLokasiForm()}
           {activeTab === "blog" && renderBlogList()}
           {activeTab === "blog-form" && renderBlogForm()}
+          {activeTab === "header" && renderHeaderAdmin()}
           {activeTab === "usulan" && renderUsulan()}
           {activeTab === "usulan-buka" && renderBukaUsulan()}
           {activeTab === "profil" && renderProfil()}

@@ -5,32 +5,41 @@
 // Menyajikan banner carousel, chip kategori (Semua, Panduan, Tips, Cerita), dan grid kartu blog.
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import BannerCarousel from "@/components/BannerCarousel";
 import { Chips } from "@/components/FilterBar";
 import BlogCard from "@/components/BlogCard";
-import { EmptyState, LoadingSkeleton } from "@/components/StateDisplay";
-import { sampleArticles, sampleBanners, ArticleData } from "@/data";
+import Pagination, { useCardsPerPage } from "@/components/Pagination";
+import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/StateDisplay";
+import { ArticleData } from "@/data";
 import { fetchPublishedBlogPosts } from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
 import { trackFilter } from "@/lib/track";
 
 const CATEGORY_CHIPS = ["Semua", "Panduan", "Tips", "Cerita"];
 
 export default function BlogPage() {
-  const [articles, setArticles] = useState<ArticleData[]>(sampleArticles);
+  const router = useRouter();
+  const [articles, setArticles] = useState<ArticleData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const perPage = useCardsPerPage();
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
       const data = await fetchPublishedBlogPosts();
-      if (data && data.length > 0) {
-        setArticles(data);
-      }
+      setArticles(data || []);
     } catch (err) {
       console.error("Gagal mengambil blog posts dari database:", err);
+      setArticles([]);
       setLoadError("Gagal memuat artikel blog terbaru dari database.");
     } finally {
       setLoading(false);
@@ -40,6 +49,8 @@ export default function BlogPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useSupabaseRealtime(["blog_posts"], loadData);
 
   // Filter artikel berdasarkan kategori
   const filteredArticles = useMemo(() => {
@@ -51,12 +62,16 @@ export default function BlogPage() {
 
   return (
     <main>
-      {/* Banner Carousel Blog */}
-      <BannerCarousel slides={sampleBanners.blog} />
+      {/* Banner Carousel Blog (membaca dari Supabase header_slides secara realtime) */}
+      <BannerCarousel pageKey="blog" />
 
       <div className="w">
         <section className="s">
-          <h2 style={{ marginBottom: "12px" }}>Blog</h2>
+          <h2 style={{ marginBottom: "6px" }}>Blog</h2>
+          <p className="dsc">
+            Panduan, tips, dan cerita seputar lari. Pilih salah satu kartu, lalu
+            klik Lihat Selengkapnya untuk membaca artikelnya.
+          </p>
 
           {/* Banner Error jika database terkendala */}
           {loadError && (
@@ -106,26 +121,53 @@ export default function BlogPage() {
           />
 
           {/* Grid Kartu Blog */}
+          <div id="lst" />
           {loading ? (
             <LoadingSkeleton count={6} />
-          ) : filteredArticles.length > 0 ? (
-            <div className="grid">
-              {filteredArticles.map((art, i) => (
-                <BlogCard
-                  key={art.id}
-                  colorIndex={i}
-                  article={{
-                    id: art.id,
-                    slug: art.slug,
-                    title: art.judul,
-                    category: art.kategori,
-                    publishedDate: art.tanggal_publikasi,
-                    readingTimeMinutes: art.perkiraan_baca,
-                    summary: art.ringkasan,
-                  }}
+          ) : loadError && articles.length === 0 ? (
+            <ErrorState message={loadError} onRetry={loadData} />
+          ) : filteredArticles.length > 0 ? (() => {
+            const totalPages = Math.max(1, Math.ceil(filteredArticles.length / perPage));
+            const safePage = Math.min(currentPage, totalPages);
+            const pagedArticles = filteredArticles.slice(
+              (safePage - 1) * perPage,
+              safePage * perPage
+            );
+            return (
+              <>
+                <div className="grid">
+                  {pagedArticles.map((art, i) => (
+                    <BlogCard
+                      key={art.id}
+                      colorIndex={(safePage - 1) * perPage + i}
+                      article={{
+                        id: art.id,
+                        slug: art.slug,
+                        title: art.judul,
+                        category: art.kategori,
+                        publishedDate: art.tanggal_publikasi,
+                        readingTimeMinutes: art.perkiraan_baca,
+                        summary: art.ringkasan,
+                        image: art.gambar,
+                      }}
+                    />
+                  ))}
+                </div>
+                <Pagination
+                  totalItems={filteredArticles.length}
+                  currentPage={safePage}
+                  perPage={perPage}
+                  onPageChange={setCurrentPage}
                 />
-              ))}
-            </div>
+              </>
+            );
+          })() : articles.length === 0 ? (
+            <EmptyState
+              title="Belum ada data"
+              message="Belum ada artikel di Run Connect. Punya topik yang ingin dibahas? Kirim usulan lewat formulir saran di Beranda."
+              actionText="Kirim Usulan"
+              onAction={() => router.push("/#usulan")}
+            />
           ) : (
             <EmptyState
               title="Belum ada artikel di kategori ini"

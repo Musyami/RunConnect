@@ -13,6 +13,7 @@ export interface BlogItem {
   publishedDate: string | Date;
   readingTimeMinutes?: number;
   summary?: string;
+  image?: string;
 }
 
 interface BlogCardProps {
@@ -20,7 +21,7 @@ interface BlogCardProps {
   colorIndex?: number;
 }
 
-const BG_GRADIENTS = ["ph1", "ph2", "ph3", "ph4"];
+const BG_GRADIENTS = ["ph1", "ph2", "ph3"];
 
 export default function BlogCard({ article, colorIndex = 0 }: BlogCardProps) {
   // Format tanggal: 20 Nov 2026
@@ -40,17 +41,25 @@ export default function BlogCard({ article, colorIndex = 0 }: BlogCardProps) {
 
   const href = article.slug ? `/blog/${article.slug}` : `/blog/${article.id ?? 1}`;
   const bgClass = BG_GRADIENTS[(colorIndex + 1) % BG_GRADIENTS.length];
+  const hasRealImage =
+    !!article.image &&
+    (article.image.startsWith("http") ||
+      article.image.startsWith("/") ||
+      article.image.startsWith("data:"));
 
   return (
     <article className="card">
       <Link href={href} style={{ color: "inherit", display: "contents" }}>
-        {/* Gambar Ilustrasi Artikel (rasio 4:3) */}
+        {/* Gambar Ilustrasi Artikel (rasio 4:3) atau blok gradient tanpa emoji */}
         <div
           className={`im ${bgClass}`}
           role="img"
           aria-label={`Ilustrasi ${article.title}`}
         >
-          📰
+          {hasRealImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={article.image} alt={`Sampul ${article.title}`} />
+          ) : null}
         </div>
 
         {/* Konten Kartu */}

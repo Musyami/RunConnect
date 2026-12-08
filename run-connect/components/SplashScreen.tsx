@@ -20,13 +20,15 @@ export default function SplashScreen() {
   useEffect(() => {
     // Jangan tampilkan splash di dashboard admin
     if (pathname.startsWith("/admin")) {
+      document.body.classList.remove("spl");
       return;
     }
     // Cek apakah splash sudah ditampilkan di sesi ini
     // Dibungkus try/catch karena sessionStorage bisa gagal (mode privat, dll)
     try {
       if (sessionStorage.getItem("rc-sp")) {
-        // Sudah pernah tampil di sesi ini, langsung skip
+        // Sudah pernah tampil di sesi ini, langsung skip dan pastikan navbar terlihat
+        document.body.classList.remove("spl");
         return;
       }
       // Tandai bahwa splash sudah ditampilkan di sesi ini
@@ -35,7 +37,8 @@ export default function SplashScreen() {
       // Kalau sessionStorage gagal, tetap tampilkan splash
     }
 
-    // Tampilkan splash
+    // Sembunyikan navbar selama splash berlangsung
+    document.body.classList.add("spl");
     setVisible(true);
 
     // Mulai fade out setelah 5 detik
@@ -43,14 +46,16 @@ export default function SplashScreen() {
       setFading(true);
     }, 5000);
 
-    // Sembunyikan total setelah 5.6 detik (5 detik + 0.6 detik transisi)
+    // Sembunyikan total setelah 5.6 detik (5 detik + 0.6 detik transisi), lalu tampilkan navbar
     const hideTimer = setTimeout(() => {
       setVisible(false);
+      document.body.classList.remove("spl");
     }, 5600);
 
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(hideTimer);
+      document.body.classList.remove("spl");
     };
   }, [pathname]);
 

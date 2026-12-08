@@ -5,12 +5,7 @@
 // 1. Usulan Website (dari Beranda)
 // 2. Sarankan Perubahan Tempat Lari (/saran)
 // 3. Laporkan Koreksi Data (/koreksi)
-// Menerapkan aturan keamanan PRD2:
-// - Validasi panjang dan format
-// - Sanitasi teks
-// - Tautan bukti hanya berawalan https://
-// - Rate limit: maks 5 usulan per jam per akun
-// - Akun diblokir ditolak
+// Menerapkan aturan keamanan PRD2 dan pesan error spesifik per kolom (PRD3 Error 5).
 
 import { createClient } from "@/lib/supabase/server";
 import { sanitizeText, isOptionalHttpsUrl } from "@/lib/validations";
@@ -30,10 +25,14 @@ export interface CreateUsulanResult {
   success: boolean;
   id?: number;
   error?: string;
+  fieldErrors?: Record<string, string>;
 }
 
 // Helper periksa rate limit (maks 5 usulan dalam 1 jam terakhir)
-async function checkUsulanRateLimit(supabase: ReturnType<typeof createClient> extends Promise<infer T> ? T : never, userId: string): Promise<boolean> {
+async function checkUsulanRateLimit(
+  supabase: ReturnType<typeof createClient> extends Promise<infer T> ? T : never,
+  userId: string
+): Promise<boolean> {
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { count, error } = await supabase
     .from("usulan")
@@ -93,26 +92,39 @@ export async function createUsulan(input: CreateUsulanInput): Promise<CreateUsul
   const cleanSubjek = sanitizeText(input.subjek);
   const cleanObjek = sanitizeText(input.objekDimaksud);
   const cleanBukti = sanitizeText(input.bukti);
-  const cleanBagian = Array.isArray(input.bagian) ? input.bagian.map(sanitizeText) : [];
+  const cleanBagian = Array.isArray(input.bagian) ? input.bagian.map(sanitizeText).filter(Boolean) : [];
 
-  if (!cleanIsi || cleanIsi.length < 5) {
-    return {
-      success: false,
-      error: "Isi usulan/masukan minimal 5 karakter.",
-    };
+  const fieldErrors: Record<string, string> = {};
+  const labelIsi =
+    input.jenis === "sarankan_perubahan"
+      ? "Penjelasan perubahan"
+      : input.jenis === "koreksi_data"
+      ? "Isi yang benar"
+      : "Usulan";
+
+  if ((input.jenis === "sarankan_perubahan" || input.jenis === "koreksi_data") && cleanBagian.length === 0) {
+    fieldErrors.bagian =
+      input.jenis === "sarankan_perubahan"
+        ? "Bagian yang perlu diubah wajib dipilih minimal satu."
+        : "Bagian yang salah wajib dipilih.";
   }
 
-  if (cleanIsi.length > 3000) {
-    return {
-      success: false,
-      error: "Isi usulan/masukan maksimal 3000 karakter.",
-    };
+  if (!cleanIsi || cleanIsi.length < 5) {
+    fieldErrors.isi = `${labelIsi} wajib diisi minimal 5 karakter.`;
+  } else if (cleanIsi.length > 3000) {
+    fieldErrors.isi = `${labelIsi} maksimal 3000 karakter.`;
   }
 
   if (cleanBukti && !isOptionalHttpsUrl(cleanBukti)) {
+    fieldErrors.bukti = "Bukti tautan wajib berawalan https://.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    const firstMsg = Object.values(fieldErrors)[0];
     return {
       success: false,
-      error: "Tautan bukti wajib berawalan https://",
+      error: firstMsg,
+      fieldErrors,
     };
   }
 

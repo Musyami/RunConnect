@@ -21,6 +21,7 @@ function SaranContent() {
   const [penjelasan, setPenjelasan] = useState("");
   const [bukti, setBukti] = useState("");
   const [showErrors, setShowErrors] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   const options = [
     "Nama",
@@ -37,7 +38,7 @@ function SaranContent() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 2500);
+    }, 3500);
   };
 
   const togglePart = (item: string) => {
@@ -48,12 +49,38 @@ function SaranContent() {
     }
   };
 
+  const getClientErrors = () => {
+    const errs: Record<string, string> = {};
+    if (selectedParts.length === 0) {
+      errs.bagian = "Bagian yang perlu diubah wajib dipilih minimal satu.";
+    }
+    const cleanIsi = penjelasan.trim();
+    if (!cleanIsi) {
+      errs.isi = "Penjelasan perubahan wajib diisi.";
+    } else if (cleanIsi.length < 5) {
+      errs.isi = "Penjelasan perubahan minimal 5 karakter.";
+    }
+    const cleanBukti = bukti.trim();
+    if (cleanBukti && !cleanBukti.toLowerCase().startsWith("https://")) {
+      errs.bukti = "Bukti tautan wajib berawalan https://.";
+    }
+    return errs;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
+    setServerErrors({});
 
-    if (selectedParts.length === 0 || !penjelasan.trim()) {
-      showToast("Lengkapi kolom yang wajib diisi");
+    const clientErrs = getClientErrors();
+    const errKeys = Object.keys(clientErrs);
+    if (errKeys.length > 0) {
+      const labelMap: Record<string, string> = {
+        bagian: "Bagian yang perlu diubah",
+        isi: "Penjelasan perubahan",
+        bukti: "Bukti",
+      };
+      showToast(`Periksa isian: ${errKeys.map((k) => labelMap[k] || k).join(", ")}.`);
       return;
     }
 
@@ -73,6 +100,7 @@ function SaranContent() {
         setIsSubmitted(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
+        if (res.fieldErrors) setServerErrors(res.fieldErrors);
         showToast(res.error || "Gagal mengirim saran.");
       }
     } catch {
@@ -81,6 +109,8 @@ function SaranContent() {
       setIsSubmitting(false);
     }
   };
+
+  const activeErrors = showErrors ? { ...serverErrors, ...getClientErrors() } : serverErrors;
 
   return (
     <main>
@@ -135,9 +165,9 @@ function SaranContent() {
                         </button>
                       ))}
                     </div>
-                    {showErrors && selectedParts.length === 0 && (
+                    {activeErrors.bagian && (
                       <div className="err" style={{ display: "block" }}>
-                        Pilih minimal satu bagian yang perlu diperbaiki.
+                        {activeErrors.bagian}
                       </div>
                     )}
                   </div>
@@ -151,9 +181,9 @@ function SaranContent() {
                       value={penjelasan}
                       onChange={(e) => setPenjelasan(e.target.value)}
                     />
-                    {showErrors && !penjelasan.trim() && (
+                    {activeErrors.isi && (
                       <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib diisi.
+                        {activeErrors.isi}
                       </div>
                     )}
                   </div>
@@ -167,6 +197,11 @@ function SaranContent() {
                       value={bukti}
                       onChange={(e) => setBukti(e.target.value)}
                     />
+                    {activeErrors.bukti && (
+                      <div className="err" style={{ display: "block" }}>
+                        {activeErrors.bukti}
+                      </div>
+                    )}
                   </div>
 
                   {/* Tombol Aksi Bawah */}

@@ -7,19 +7,29 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import AkunHeader from "@/components/AkunHeader";
 import { AuthGate } from "@/components/FormComponents";
+import { ErrorState } from "@/components/StateDisplay";
 import { useAuth } from "@/context/AuthContext";
 import { fetchUserSubmissions, fetchUserUsulan, UserSubmissionItem, UserUsulanItem } from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
 
 export default function SubmissionPenggunaLariPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<"Semua" | "Lokasi" | "Saran Perubahan">("Semua");
   const [lokasiList, setLokasiList] = useState<UserSubmissionItem[]>([]);
   const [saranList, setSaranList] = useState<UserUsulanItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!user) return;
+    if (authLoading) return;
+    if (!user) {
+      setLokasiList([]);
+      setSaranList([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(false);
     try {
       const [subsData, usulanData] = await Promise.all([
         fetchUserSubmissions(user.id),
@@ -29,14 +39,17 @@ export default function SubmissionPenggunaLariPage() {
       setSaranList(usulanData.filter((u) => u.jenis === "sarankan_perubahan"));
     } catch (err) {
       console.error("Gagal memuat submission pelari:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useSupabaseRealtime(["submissions", "usulan"], loadData, !!user);
 
   // Format tanggal Indonesia: 10 Nov 2026
   const formatDate = (dateStr: string) => {
@@ -66,6 +79,15 @@ export default function SubmissionPenggunaLariPage() {
           <AuthGate requiredRole="lari">
             <h2 style={{ marginBottom: "12px" }}>Submission</h2>
 
+            {loadError && (
+              <div style={{ marginBottom: "16px" }}>
+                <ErrorState
+                  message="Gagal memuat daftar submission dari database."
+                  onRetry={loadData}
+                />
+              </div>
+            )}
+
             {/* Chip Filter Tab */}
             <div className="chips">
               {(["Semua", "Lokasi", "Saran Perubahan"] as const).map((tab) => (
@@ -89,19 +111,39 @@ export default function SubmissionPenggunaLariPage() {
                   const title = item.data?.nama || "Pengajuan Lokasi";
                   const tanggalStr = formatDate(item.dibuat_pada);
                   return (
-                    <div key={item.id} className="box" style={{ marginBottom: "12px" }}>
-                      <b>{title}</b>{" "}
-                      <span className="loc">
-                        Lokasi · {tanggalStr}
-                      </span>
-                      <div style={{ marginTop: "4px" }}>
-                        {getStatusBadge(item.status)}
-                        {item.alasan_penolakan && (
-                          <span className="loc" style={{ marginLeft: "8px", color: "#C62828" }}>
-                            Alasan: {item.alasan_penolakan}
-                          </span>
-                        )}
+                    <div
+                      key={item.id}
+                      className="box"
+                      style={{
+                        marginBottom: "12px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <b>{title}</b>{" "}
+                        <span className="loc">
+                          Lokasi · {tanggalStr}
+                        </span>
+                        <div style={{ marginTop: "4px" }}>
+                          {getStatusBadge(item.status)}
+                          {item.alasan_penolakan && (
+                            <span className="loc" style={{ marginLeft: "8px", color: "#C62828" }}>
+                              Alasan: {item.alasan_penolakan}
+                            </span>
+                          )}
+                        </div>
                       </div>
+                      {item.status !== "dipublikasikan" && (
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <Link className="btn out sm" href={`/akun/submit?edit=${item.id}`}>
+                            Ubah
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -1,5 +1,5 @@
 // data/index.ts
-// Ekspor terpusat semua data contoh dummy Run Connect Tahap 1.
+// Ekspor terpusat tipe data dan data statis aplikasi Run Connect (FAQ, header bawaan, tim pengembang).
 
 export * from "./events";
 export * from "./komunitas";

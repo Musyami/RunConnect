@@ -17,6 +17,7 @@ export default function KoreksiPage() {
   const [isiBenar, setIsiBenar] = useState("");
   const [catatan, setCatatan] = useState("");
   const [showErrors, setShowErrors] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   const options = [
     "Judul / nama",
@@ -31,15 +32,36 @@ export default function KoreksiPage() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 2500);
+    }, 3500);
+  };
+
+  const getClientErrors = () => {
+    const errs: Record<string, string> = {};
+    if (!bagianSalah) {
+      errs.bagian = "Bagian yang salah wajib dipilih.";
+    }
+    const cleanIsi = isiBenar.trim();
+    if (!cleanIsi) {
+      errs.isi = "Isi yang benar wajib diisi.";
+    } else if (cleanIsi.length < 5) {
+      errs.isi = "Isi yang benar minimal 5 karakter.";
+    }
+    return errs;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
+    setServerErrors({});
 
-    if (!bagianSalah || !isiBenar.trim()) {
-      showToast("Lengkapi kolom yang wajib diisi");
+    const clientErrs = getClientErrors();
+    const errKeys = Object.keys(clientErrs);
+    if (errKeys.length > 0) {
+      const labelMap: Record<string, string> = {
+        bagian: "Bagian yang salah",
+        isi: "Isi yang benar",
+      };
+      showToast(`Periksa isian: ${errKeys.map((k) => labelMap[k] || k).join(", ")}.`);
       return;
     }
 
@@ -57,6 +79,7 @@ export default function KoreksiPage() {
         setIsSubmitted(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
+        if (res.fieldErrors) setServerErrors(res.fieldErrors);
         showToast(res.error || "Gagal mengirim koreksi.");
       }
     } catch {
@@ -65,6 +88,8 @@ export default function KoreksiPage() {
       setIsSubmitting(false);
     }
   };
+
+  const activeErrors = showErrors ? { ...serverErrors, ...getClientErrors() } : serverErrors;
 
   return (
     <main>
@@ -108,9 +133,9 @@ export default function KoreksiPage() {
                         </option>
                       ))}
                     </select>
-                    {showErrors && !bagianSalah && (
+                    {activeErrors.bagian && (
                       <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib dipilih.
+                        {activeErrors.bagian}
                       </div>
                     )}
                   </div>
@@ -124,9 +149,9 @@ export default function KoreksiPage() {
                       value={isiBenar}
                       onChange={(e) => setIsiBenar(e.target.value)}
                     />
-                    {showErrors && !isiBenar.trim() && (
+                    {activeErrors.isi && (
                       <div className="err" style={{ display: "block" }}>
-                        Kolom ini wajib diisi.
+                        {activeErrors.isi}
                       </div>
                     )}
                   </div>

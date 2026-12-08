@@ -25,7 +25,13 @@ export default function RootLayout({
         <link rel="icon" type="image/svg+xml" href="/brand/run-connect-logo.svg" />
         {/* Font dimuat via globals.css */}
       </head>
-      <body>
+      <body suppressHydrationWarning>
+        {/* Tandai body.spl sebelum render pertama agar navbar tidak pernah berkedip selama splash */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(!location.pathname.startsWith('/admin')&&!sessionStorage.getItem('rc-sp')){document.body.classList.add('spl')}}catch(e){}`,
+          }}
+        />
         <AuthProvider>
           {/* Pelacakan kunjungan halaman anonim (sekali per halaman per sesi) */}
           <PageTracker />

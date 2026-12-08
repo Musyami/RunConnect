@@ -17,22 +17,20 @@ import { useRouter } from "next/navigation";
 import BannerCarousel from "@/components/BannerCarousel";
 import EventCard from "@/components/EventCard";
 import BlogCard from "@/components/BlogCard";
+import MobileLoopCarousel from "@/components/MobileLoopCarousel";
 import { useAuth } from "@/context/AuthContext";
+import { getEventDateBounds, isEventRegistrationOpen } from "@/lib/event-utils";
 import { createUsulan } from "@/lib/actions/usulan";
 import {
   fetchPublishedCounts,
   fetchPublishedEvents,
   fetchPublishedBlogPosts,
 } from "@/lib/supabase/queries";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
 import {
   EventData,
   ArticleData,
-  getSampleEvents,
-  sampleKomunitas,
-  sampleTempatLari,
-  sampleArticles,
   sampleFAQ,
-  sampleBanners,
 } from "@/data";
 
 export default function BerandaPage() {
@@ -63,41 +61,34 @@ export default function BerandaPage() {
           fetchPublishedBlogPosts(),
         ]);
 
-      // 1. Counts
-      if (countsRes.status === "fulfilled" && (countsRes.value.events > 0 || countsRes.value.komunitas > 0)) {
+      // 1. Counts (hanya membaca angka nyata dari Supabase)
+      if (countsRes.status === "fulfilled") {
         setCounts(countsRes.value);
       } else {
-        // Fallback bila database belum di-seed
-        setCounts({
-          events: 15,
-          komunitas: sampleKomunitas.length,
-          tempatLari: sampleTempatLari.length,
-        });
+        setLoadError(true);
+        setCounts({ events: 0, komunitas: 0, tempatLari: 0 });
       }
 
-      // 2. Events
-      if (eventsRes.status === "fulfilled" && eventsRes.value.length > 0) {
+      // 2. Events (tanpa fallback ke data contoh)
+      if (eventsRes.status === "fulfilled") {
         setEvents(eventsRes.value);
       } else {
-        setEvents(getSampleEvents());
+        setLoadError(true);
+        setEvents([]);
       }
 
-      // 3. Blog
-      if (articlesRes.status === "fulfilled" && articlesRes.value.length > 0) {
+      // 3. Blog (tanpa fallback ke data contoh)
+      if (articlesRes.status === "fulfilled") {
         setArticles(articlesRes.value);
       } else {
-        setArticles(sampleArticles);
+        setLoadError(true);
+        setArticles([]);
       }
     } catch {
       setLoadError(true);
-      // Gunakan data fallback
-      setEvents(getSampleEvents());
-      setArticles(sampleArticles);
-      setCounts({
-        events: 15,
-        komunitas: sampleKomunitas.length,
-        tempatLari: sampleTempatLari.length,
-      });
+      setEvents([]);
+      setArticles([]);
+      setCounts({ events: 0, komunitas: 0, tempatLari: 0 });
     } finally {
       setLoading(false);
     }
@@ -107,8 +98,14 @@ export default function BerandaPage() {
     loadPublicData();
   }, [loadPublicData]);
 
+  // Pembaruan realtime saat admin menambah/mengubah/mengarsipkan/menghapus data
+  useSupabaseRealtime(
+    ["events", "komunitas", "tempat_lari", "blog_posts"],
+    loadPublicData
+  );
+
   // Event buka pendaftaran
-  const openEvents = events.filter((e) => e.status === "buka");
+  const openEvents = events.filter((e) => isEventRegistrationOpen(e));
 
   // Hitung rentang tanggal minggu berjalan
   const today = new Date();
@@ -118,8 +115,12 @@ export default function BerandaPage() {
 
   // Filter event di minggu berjalan
   const thisWeekEvents = events.filter((e) => {
-    const d = new Date(e.tgl_mulai);
-    return d >= monday && d <= new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate(), 23, 59, 59);
+    const { startDate } = getEventDateBounds(e);
+    if (!startDate) return false;
+    return (
+      startDate >= monday &&
+      startDate <= new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate(), 23, 59, 59)
+    );
   });
 
   // Format tanggal Indonesia: Senin, 23 November 2026
@@ -215,8 +216,8 @@ export default function BerandaPage() {
         </div>
       )}
 
-      {/* 1. Banner Carousel Besar */}
-      <BannerCarousel slides={sampleBanners.beranda} big={true} />
+      {/* 1. Banner Carousel Besar (membaca dari Supabase header_slides secara realtime) */}
+      <BannerCarousel pageKey="beranda" big={true} />
 
       <div className="w">
         {/* Banner Galat Koneksi (bila gagal dan ada tombol coba lagi) */}
@@ -235,7 +236,7 @@ export default function BerandaPage() {
               gap: "10px",
             }}
           >
-            <span>Gagal memuat pembaruan data dari database. Menampilkan data cadangan.</span>
+            <span>Gagal memuat data terbaru dari database.</span>
             <button
               type="button"
               className="btn sm"
@@ -269,6 +270,62 @@ export default function BerandaPage() {
           </div>
         </div>
 
+        {/* Cara Memakai Run Connect (tepat sebelum Event yang sedang buka pendaftaran) */}
+        <section className="s">
+          <div className="h">
+            <h2>Cara memakai Run Connect</h2>
+            <p className="mut" style={{ margin: "6px 0 0" }}>
+              Run Connect mengumpulkan event lari, komunitas, dan tempat lari di
+              Surabaya dalam satu tempat.
+            </p>
+          </div>
+          <div className="how">
+            <div className="box">
+              <div className="stp">
+                <b>1</b>
+                <h3>Cari event</h3>
+              </div>
+              <p>Lihat jadwal, jarak, dan biaya event lari di Surabaya.</p>
+              <Link className="btn sm" href="/event">
+                Lihat Event
+              </Link>
+            </div>
+            <div className="box">
+              <div className="stp">
+                <b>2</b>
+                <h3>Temukan komunitas</h3>
+              </div>
+              <p>Kenali komunitas lari dan jadwal latihannya di areamu.</p>
+              <Link className="btn sm" href="/komunitas">
+                Lihat Komunitas
+              </Link>
+            </div>
+            <div className="box">
+              <div className="stp">
+                <b>3</b>
+                <h3>Cari tempat lari</h3>
+              </div>
+              <p>Buka peta tempat lari lengkap dengan keramaian dan jam buka.</p>
+              <Link className="btn sm" href="/tempat-lari">
+                Buka Peta
+              </Link>
+            </div>
+            <div className="box">
+              <div className="stp">
+                <b>4</b>
+                <h3>Simpan atau usulkan</h3>
+              </div>
+              <p>
+                Masuk dengan Google untuk menyimpan event atau mengusulkan data
+                yang belum ada.
+              </p>
+              <Link className="btn sm" href="/daftar/event">
+                Usulkan Data
+              </Link>
+            </div>
+          </div>
+        </section>
+
         {/* 3. Event yang sedang buka pendaftaran */}
         <section className="s">
           <div className="h">
@@ -280,9 +337,24 @@ export default function BerandaPage() {
           {loading ? (
             <div className="empty">Memuat event...</div>
           ) : openEvents.length === 0 ? (
-            <div className="empty">Belum ada event yang buka pendaftaran saat ini.</div>
+            events.length === 0 ? (
+              <div className="empty">
+                <h3>Belum ada data</h3>
+                <p>
+                  Belum ada event di Run Connect. Punya info event lari? Usulkan
+                  lewat tombol di bawah.
+                </p>
+                <Link className="btn" href="/daftar/event">
+                  Usulkan Event
+                </Link>
+              </div>
+            ) : (
+              <div className="empty">
+                <p>Belum ada yang cocok untuk bagian ini.</p>
+              </div>
+            )
           ) : (
-            <div className="grid">
+            <MobileLoopCarousel className="grid cr">
               {openEvents.slice(0, 6).map((ev, i) => (
                 <EventCard
                   key={ev.id}
@@ -298,10 +370,11 @@ export default function BerandaPage() {
                     distances: ev.kategori_jarak.join(" · "),
                     price: ev.biaya[0]?.nominal ?? 0,
                     isOpen: ev.status === "buka",
+                    poster: ev.poster,
                   }}
                 />
               ))}
-            </div>
+            </MobileLoopCarousel>
           )}
           <div className="mid">
             <Link href="/event" className="btn">
@@ -321,10 +394,25 @@ export default function BerandaPage() {
           {loading ? (
             <div className="empty">Memuat jadwal minggu ini...</div>
           ) : thisWeekEvents.length === 0 ? (
-            <div className="empty">Tidak ada event lari yang dijadwalkan minggu ini.</div>
+            events.length === 0 ? (
+              <div className="empty">
+                <h3>Belum ada data</h3>
+                <p>
+                  Belum ada event di Run Connect. Punya info event lari? Usulkan
+                  lewat tombol di bawah.
+                </p>
+                <Link className="btn" href="/daftar/event">
+                  Usulkan Event
+                </Link>
+              </div>
+            ) : (
+              <div className="empty">
+                <p>Belum ada yang cocok untuk bagian ini.</p>
+              </div>
+            )
           ) : (
-            <div className="grid">
-              {thisWeekEvents.map((ev, i) => (
+            <MobileLoopCarousel className="grid cr">
+              {thisWeekEvents.slice(0, 6).map((ev, i) => (
                 <EventCard
                   key={ev.id}
                   colorIndex={i}
@@ -339,10 +427,11 @@ export default function BerandaPage() {
                     distances: ev.kategori_jarak.join(" · "),
                     price: ev.biaya[0]?.nominal ?? 0,
                     isOpen: ev.status === "buka",
+                    poster: ev.poster,
                   }}
                 />
               ))}
-            </div>
+            </MobileLoopCarousel>
           )}
           <div className="mid">
             <Link href="/event/minggu-ini" className="btn">
@@ -522,9 +611,20 @@ export default function BerandaPage() {
           </div>
           {loading ? (
             <div className="empty">Memuat artikel terbaru...</div>
+          ) : articles.length === 0 ? (
+            <div className="empty">
+              <h3>Belum ada data</h3>
+              <p>
+                Belum ada artikel di Run Connect. Punya topik yang ingin dibahas?
+                Kirim usulan lewat formulir saran di Beranda.
+              </p>
+              <a className="btn" href="#usulan">
+                Kirim Usulan
+              </a>
+            </div>
           ) : (
-            <div className="grid">
-              {articles.slice(0, 3).map((art, i) => (
+            <MobileLoopCarousel className="grid cr l3">
+              {articles.slice(0, 6).map((art, i) => (
                 <BlogCard
                   key={art.id}
                   colorIndex={i}
@@ -536,10 +636,11 @@ export default function BerandaPage() {
                     publishedDate: art.tanggal_publikasi,
                     readingTimeMinutes: art.perkiraan_baca,
                     summary: art.ringkasan,
+                    image: art.gambar,
                   }}
                 />
               ))}
-            </div>
+            </MobileLoopCarousel>
           )}
         </section>
 
@@ -573,7 +674,7 @@ export default function BerandaPage() {
             </div>
 
             {/* Kolom Kanan: Form Usulan Website bergaya surat Gmail */}
-            <div className="mailc">
+            <div className="mailc" id="usulan">
               <h2>Punya saran untuk website ini?</h2>
               <div className="mrow">
                 <b>Kepada</b>

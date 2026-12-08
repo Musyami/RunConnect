@@ -4,14 +4,72 @@
 
 import { createClient } from "./client";
 import { EventData, KomunitasData, TempatLariData, ArticleData } from "@/data";
+import type { BannerSlide, HeaderPageKey } from "@/data/banners";
+import {
+  STANDARD_EVENT_JENIS,
+  getEventDateBounds,
+  getEventDistances,
+  isEventRegistrationOpen,
+  normalizeJenisList,
+  normalizeKategoriDetail,
+} from "@/lib/event-utils";
+import {
+  formatKomunitasScheduleSummary,
+  getSessionDistanceLabel,
+  getSessionPaceLabel,
+  normalizeJadwalList,
+  normalizeJumlahAnggota,
+} from "@/lib/komunitas-utils";
+import {
+  getCurrentKeramaian,
+  normalizeJamMingguan,
+  normalizeKeramaianJadwal,
+  normalizeParkirList,
+} from "@/lib/tempat-lari-utils";
 
 // ==============================================================================
 // 1. EVENT QUERIES
 // ==============================================================================
 
-// Helper mapping baris database events ke format interface EventData
+// Helper mapping baris database events ke format interface EventData (mendukung struktur PRD3)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapEventRow(row: any): EventData {
+  const jenisList = normalizeJenisList(row);
+  const kategoriDetail = normalizeKategoriDetail(row);
+  const { startDate, endDate } = getEventDateBounds({
+    kategori_detail: kategoriDetail,
+    tgl_mulai: row.tgl_mulai,
+    tgl_selesai: row.tgl_selesai,
+  });
+  const distances = getEventDistances({
+    kategori_detail: kategoriDetail,
+    kategori_jarak: row.kategori_jarak,
+  });
+
+  // Bentuk daftar biaya kompatibel untuk halaman lama/ringkasan
+  const flatBiaya: Array<{ kategori: string; nominal: number }> = [];
+  kategoriDetail.forEach((kat) => {
+    kat.tk.forEach((t) => {
+      flatBiaya.push({
+        kategori: t.n ? `${kat.j} - ${t.n}` : kat.j,
+        nominal: Number(t.h) || 0,
+      });
+    });
+  });
+
+  const pendaftaranMode =
+    row.pendaftaran_mode === "kuota" ? "kuota" : "tanggal";
+
+  const now = new Date();
+  const isPast = Boolean(endDate && endDate < now);
+  const isOpen = isEventRegistrationOpen({
+    pendaftaran_mode: pendaftaranMode,
+    tgl_buka_daftar: row.tgl_buka_daftar,
+    tgl_tutup_daftar: row.tgl_tutup_daftar,
+    kategori_detail: kategoriDetail,
+    tgl_selesai: endDate,
+  });
+
   return {
     id: Number(row.id),
     slug: row.slug,
@@ -19,35 +77,57 @@ function mapEventRow(row: any): EventData {
     deskripsi: row.deskripsi || "",
     poster: row.poster || "ph1",
     organizer: row.organizer || "",
-    jenis: row.jenis || "Fun Run",
-    benefit: row.benefit || [],
+    jenis: jenisList[0] || row.jenis || "Fun Run",
+    jenis_list: jenisList,
+    benefit: Array.isArray(row.benefit) ? row.benefit : [],
     kontak: {
       whatsapp: row.kontak_whatsapp || undefined,
       instagram: row.kontak_instagram || undefined,
       sosmed_lain: row.kontak_sosmed_lain || [],
     },
+    pendaftaran_mode: pendaftaranMode,
     tgl_buka_daftar: row.tgl_buka_daftar || "",
     tgl_tutup_daftar: row.tgl_tutup_daftar || "",
-    tgl_mulai: new Date(row.tgl_mulai),
-    tgl_selesai: row.tgl_selesai ? new Date(row.tgl_selesai) : new Date(row.tgl_mulai),
-    alamat: row.alamat,
+    tgl_mulai: startDate,
+    tgl_selesai: endDate,
+    alamat: row.alamat || "",
     link_maps: row.link_maps || "",
-    area: row.area,
+    area: row.area || "",
     kecamatan: row.kecamatan || "",
     kabupaten: row.kabupaten || "Kota Surabaya",
     lat: Number(row.lat) || -7.2819,
     lng: Number(row.lng) || 112.7948,
-    kategori_jarak: row.kategori_jarak || [],
-    biaya: row.biaya || [],
+    kategori_jarak: distances,
+    kategori_detail: kategoriDetail,
+    biaya: flatBiaya.length > 0 ? flatBiaya : row.biaya || [],
     link_daftar: row.link_daftar || "",
     link_guidebook: row.link_guidebook || null,
-    status: (function () {
-      const now = new Date();
-      if (row.tgl_selesai && new Date(row.tgl_selesai) < now) return "selesai";
-      if (row.tgl_tutup_daftar && new Date(row.tgl_tutup_daftar) < now) return "tutup";
-      return "buka";
-    })(),
+    status: isPast ? "selesai" : isOpen ? "buka" : "tutup",
   };
+}
+
+// Mengambil daftar jenis event (bawaan + buatan mitra/admin dari tabel event_jenis)
+export async function fetchEventJenis(): Promise<string[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("event_jenis")
+    .select("nama")
+    .order("dibuat_pada", { ascending: true });
+
+  if (error || !data) {
+    return [...STANDARD_EVENT_JENIS];
+  }
+
+  const seen = new Set<string>(STANDARD_EVENT_JENIS.map((j) => j.toLowerCase()));
+  const out = [...STANDARD_EVENT_JENIS];
+  for (const row of data) {
+    const nama = String(row.nama || "").trim();
+    if (nama && !seen.has(nama.toLowerCase())) {
+      seen.add(nama.toLowerCase());
+      out.push(nama);
+    }
+  }
+  return out;
 }
 
 // Mengambil seluruh event dipublikasikan
@@ -57,7 +137,7 @@ export async function fetchPublishedEvents(): Promise<EventData[]> {
     .from("events")
     .select("*")
     .eq("status", "dipublikasikan")
-    .order("tgl_mulai", { ascending: true });
+    .order("tgl_mulai", { ascending: true, nullsFirst: false });
 
   if (error) {
     console.error("Gagal mengambil event dari database:", error);
@@ -93,6 +173,21 @@ export async function fetchEventBySlug(slug: string): Promise<EventData | null> 
 // Helper mapping baris database komunitas ke KomunitasData
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapKomunitasRow(row: any): KomunitasData {
+  const jadwalList = normalizeJadwalList(row);
+  const firstSession = jadwalList[0];
+  const sosmedRaw = Array.isArray(row.kontak_sosmed_lain)
+    ? row.kontak_sosmed_lain
+    : [];
+  const sosmedLain = sosmedRaw
+    .map((item: unknown) => {
+      if (!item || typeof item !== "object") return null;
+      const obj = item as Record<string, unknown>;
+      const name = String(obj.name || obj.nama || "").trim();
+      const url = String(obj.url || obj.link || "").trim();
+      return name && url ? { name, url } : null;
+    })
+    .filter(Boolean) as Array<{ name: string; url: string }>;
+
   return {
     id: Number(row.id),
     slug: row.slug,
@@ -103,24 +198,37 @@ function mapKomunitasRow(row: any): KomunitasData {
     area: row.area,
     kecamatan: row.kecamatan || "",
     kabupaten: row.kabupaten || "Kota Surabaya",
-    jumlah_anggota: Number(row.jumlah_anggota) || 0,
+    jumlah_anggota: normalizeJumlahAnggota(row.jumlah_anggota) || "0",
     keanggotaan: row.keanggotaan || "umum",
     keanggotaan_ket: row.keanggotaan_ket || "",
     jadwal: {
-      hari_dari: row.jadwal_hari || "Fleksibel",
-      hari_sampai: row.jadwal_hari || "Fleksibel",
-      jam_mulai: row.jadwal_jam?.split(" - ")[0] || "Fleksibel",
-      jam_selesai: row.jadwal_jam?.split(" - ")[1] || "Fleksibel",
-      jarak_km: row.jadwal_jarak || "Fleksibel",
-      pace: row.jadwal_pace || "Fleksibel",
+      hari_dari: firstSession?.h || row.jadwal_hari || "Fleksibel",
+      hari_sampai: firstSession?.h || row.jadwal_hari || "Fleksibel",
+      jam_mulai: firstSession?.m
+        ? firstSession.m.replace(":", ".")
+        : row.jadwal_jam?.split(" - ")[0] || "Fleksibel",
+      jam_selesai: firstSession?.sf
+        ? "Fleksibel"
+        : firstSession?.s
+        ? firstSession.s.replace(":", ".")
+        : row.jadwal_jam?.split(" - ")[1] || "Fleksibel",
+      jarak_km: firstSession
+        ? getSessionDistanceLabel(firstSession) || "Fleksibel"
+        : row.jadwal_jarak || "Fleksibel",
+      pace: firstSession
+        ? getSessionPaceLabel(firstSession) || "Fleksibel"
+        : row.jadwal_pace || "Fleksibel",
     },
-    lokasi_kumpul_alamat: row.lokasi_kumpul || "",
-    lokasi_kumpul_maps: row.lokasi_kumpul_maps || "",
+    jadwal_list: jadwalList,
+    lokasi_kumpul_alamat:
+      firstSession?.k || row.lokasi_kumpul || formatKomunitasScheduleSummary(jadwalList) || "",
+    lokasi_kumpul_maps: firstSession?.km || row.lokasi_kumpul_maps || "",
     kontak: {
       whatsapp: row.kontak_whatsapp || undefined,
       instagram: row.kontak_instagram || undefined,
       email: row.kontak_email || undefined,
       website: row.kontak_website || undefined,
+      sosmed_lain: sosmedLain,
     },
     status: "terverifikasi",
   };
@@ -167,24 +275,38 @@ export async function fetchKomunitasBySlug(slug: string): Promise<KomunitasData 
 // Helper mapping baris database tempat_lari ke TempatLariData
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapTempatLariRow(row: any): TempatLariData {
+  const jamBukaMingguan = normalizeJamMingguan(row);
+  const keramaianJadwal = normalizeKeramaianJadwal(row);
+  const parkirList = normalizeParkirList(row);
+  const currentCrowd =
+    getCurrentKeramaian({
+      keramaian_jadwal: keramaianJadwal,
+      keramaian: row.keramaian,
+    }) || "sedang";
+
+  const firstParkir = parkirList.find((p) => p.av === "Tersedia");
+
   return {
     id: Number(row.id),
     nama: row.nama,
     foto: row.foto || "ph1",
-    alamat: row.alamat,
+    alamat: row.alamat || "",
     link_maps: row.link_maps || "",
-    area: row.area,
+    area: row.area || "",
     kecamatan: row.kecamatan || "",
     kabupaten: row.kabupaten || "Kota Surabaya",
     lat: Number(row.lat),
     lng: Number(row.lng),
-    jam_buka: row.jam_buka || "05.00",
-    jam_tutup: row.jam_tutup || "21.00",
-    keramaian: row.keramaian || "sedang",
-    parkir_tipe: row.parkir_tipe || "Gratis",
-    parkir_tarif: Number(row.parkir_tarif) || 0,
-    parkir_stnk: !!row.parkir_stnk,
-    fasilitas: row.fasilitas || [],
+    jam_buka: row.jam_buka || "",
+    jam_tutup: row.jam_tutup || "",
+    keramaian: currentCrowd,
+    parkir_tipe: firstParkir?.pt === "Berbayar" ? "Berbayar" : row.parkir_tipe || "Gratis",
+    parkir_tarif: firstParkir?.tf ? Number(firstParkir.tf) || 0 : Number(row.parkir_tarif) || 0,
+    parkir_stnk: firstParkir ? firstParkir.st === "ya" : !!row.parkir_stnk,
+    jam_buka_mingguan: jamBukaMingguan,
+    keramaian_jadwal: keramaianJadwal,
+    parkir_list: parkirList,
+    fasilitas: Array.isArray(row.fasilitas) ? row.fasilitas : [],
     catatan: row.catatan || "",
     status: "terverifikasi",
   };
@@ -372,8 +494,75 @@ export async function fetchUserEvents(userId: string): Promise<EventData[]> {
 
   if (error) {
     console.error("Gagal mengambil event milik user:", error);
-    return [];
+    throw error;
   }
 
   return (data || []).map(mapEventRow);
+}
+
+export async function fetchUserKomunitas(userId: string): Promise<KomunitasData[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("komunitas")
+    .select("*")
+    .eq("pengaju_id", userId)
+    .order("dibuat_pada", { ascending: false });
+
+  if (error) {
+    console.error("Gagal mengambil komunitas milik user:", error);
+    throw error;
+  }
+
+  return (data || []).map(mapKomunitasRow);
+}
+
+export async function fetchUserTempatLari(userId: string): Promise<TempatLariData[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("tempat_lari")
+    .select("*")
+    .eq("pengaju_id", userId)
+    .order("dibuat_pada", { ascending: false });
+
+  if (error) {
+    console.error("Gagal mengambil tempat lari milik user:", error);
+    throw error;
+  }
+
+  return (data || []).map(mapTempatLariRow);
+}
+
+// ==============================================================================
+// 7. HEADER SLIDES QUERIES
+// ==============================================================================
+
+export async function fetchHeaderSlides(
+  halaman: HeaderPageKey
+): Promise<BannerSlide[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("header_slides")
+    .select(
+      "id, urutan, poster, judul, deskripsi, tombol_teks, tombol_tautan, latar_mode, latar_gambar"
+    )
+    .eq("halaman", halaman)
+    .order("urutan", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (error) {
+    console.error(`Gagal mengambil header slides (${halaman}):`, error);
+    throw error;
+  }
+
+  return (data || []).map((row) => ({
+    id: Number(row.id),
+    urutan: Number(row.urutan) || 1,
+    poster: String(row.poster || ""),
+    title: String(row.judul || ""),
+    description: String(row.deskripsi || ""),
+    buttonText: String(row.tombol_teks || ""),
+    buttonHref: String(row.tombol_tautan || ""),
+    bgMode: row.latar_mode === "gambar" ? "gambar" : "warna",
+    bgImage: String(row.latar_gambar || ""),
+  }));
 }

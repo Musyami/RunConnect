@@ -35,7 +35,32 @@ const contentSecurityPolicy = [
   .replace(/\s{2,}/g, " ")
   .trim();
 
+function getSupabaseImagePatterns() {
+  const patterns: Array<{ protocol: "https" | "http"; hostname: string; pathname?: string }> = [
+    { protocol: "https", hostname: "*.supabase.co", pathname: "/storage/v1/object/public/**" },
+  ];
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.hostname && !parsed.hostname.endsWith(".supabase.co")) {
+        patterns.push({
+          protocol: parsed.protocol === "http:" ? "http" : "https",
+          hostname: parsed.hostname,
+          pathname: "/storage/v1/object/public/**",
+        });
+      }
+    } catch {
+      // Abaikan URL tidak valid
+    }
+  }
+  return patterns;
+}
+
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: getSupabaseImagePatterns(),
+  },
   // Header keamanan HTTP untuk seluruh rute Run Connect sesuai PRD2
   async headers() {
     return [

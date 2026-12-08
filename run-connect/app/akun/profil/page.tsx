@@ -3,9 +3,10 @@
 // app/akun/profil/page.tsx
 // Halaman Profil Pengguna Lari sesuai prototipe dan PRD2.
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import AkunHeader from "@/components/AkunHeader";
 import { AuthGate } from "@/components/FormComponents";
+import { ErrorState } from "@/components/StateDisplay";
 import { useAuth } from "@/context/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 
@@ -14,25 +15,41 @@ export default function AkunProfilPage() {
   const [supabase] = useState(() => createClient());
   const [name, setName] = useState(user?.name || "");
   const [wa, setWa] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user) {
-      setName(user.name);
-      supabase
+  const loadProfile = useCallback(async () => {
+    if (!user) {
+      setLoadingProfile(false);
+      return;
+    }
+    setLoadingProfile(true);
+    setLoadError(false);
+    setName(user.name);
+    try {
+      const { data, error } = await supabase
         .from("profiles")
         .select("nomor_whatsapp, nama")
         .eq("id", user.id)
-        .single()
-        .then(({ data }) => {
-          if (data) {
-            if (data.nama) setName(data.nama);
-            if (data.nomor_whatsapp) setWa(data.nomor_whatsapp);
-          }
-        });
+        .single();
+      if (error) {
+        setLoadError(true);
+      } else if (data) {
+        if (data.nama) setName(data.nama);
+        if (data.nomor_whatsapp) setWa(data.nomor_whatsapp);
+      }
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoadingProfile(false);
     }
   }, [user, supabase]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -80,6 +97,14 @@ export default function AkunProfilPage() {
           <AuthGate requiredRole="lari">
             <h2 style={{ marginBottom: "16px" }}>Profil</h2>
 
+            {loadingProfile ? (
+              <div className="empty">Memuat profil...</div>
+            ) : loadError ? (
+              <ErrorState
+                message="Gagal memuat data profil dari database."
+                onRetry={loadProfile}
+              />
+            ) : (
             <div className="box narrow" style={{ margin: 0 }}>
               <form onSubmit={handleSave}>
                 {/* Nama Lengkap */}
@@ -122,6 +147,7 @@ export default function AkunProfilPage() {
                 </div>
               </form>
             </div>
+            )}
           </AuthGate>
         </section>
       </div>

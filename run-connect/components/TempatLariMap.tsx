@@ -10,6 +10,7 @@ import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { TempatLariData } from "@/data";
+import { getCurrentKeramaian } from "@/lib/tempat-lari-utils";
 
 interface TempatLariMapProps {
   places: TempatLariData[];
@@ -24,9 +25,9 @@ const PIN_COLORS: Record<string, string> = {
   ramai: "#E85D04",
 };
 
-// Fungsi membuat DivIcon kustom bulat tepi putih
+// Fungsi membuat DivIcon kustom bulat tepi putih sesuai keramaian pada waktu saat ini
 function createMarkerIcon(keramaian: string, isSelected: boolean) {
-  const color = PIN_COLORS[keramaian] || "#1D63D8";
+  const color = PIN_COLORS[keramaian] || "#9AA6BA";
   const size = isSelected ? 28 : 22;
   const borderWidth = isSelected ? 3.5 : 3;
 
@@ -105,7 +106,7 @@ export default function TempatLariMap({
       {/* Marker Pin untuk setiap Tempat Lari */}
       {places.map((place) => {
         const isSelected = selectedPlace?.id === place.id;
-        const icon = createMarkerIcon(place.keramaian, isSelected);
+        const icon = createMarkerIcon(getCurrentKeramaian(place), isSelected);
 
         return (
           <Marker

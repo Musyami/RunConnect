@@ -8,7 +8,12 @@
 import { createClient } from "@/lib/supabase/client";
 import { validateImageFile } from "@/lib/validations";
 
-export type MediaFolder = "posters" | "community-photos" | "venue-photos" | "evidence";
+export type MediaFolder =
+  | "posters"
+  | "community-photos"
+  | "venue-photos"
+  | "evidence"
+  | "headers";
 
 export interface UploadMediaResult {
   success: boolean;

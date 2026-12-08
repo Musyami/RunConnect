@@ -7,6 +7,7 @@
 
 import React from "react";
 import { EventData } from "@/data";
+import { getEventDateBounds } from "@/lib/event-utils";
 
 const MONTH_NAMES = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -44,9 +45,10 @@ export default function CalendarGrid({
   // Hitung jumlah event per tanggal untuk bulan dan tahun ini
   const eventCounts: Record<number, number> = {};
   events.forEach((ev) => {
-    const d = new Date(ev.tgl_mulai);
-    if (d.getFullYear() === year && d.getMonth() === month) {
-      const dateNum = d.getDate();
+    const { startDate } = getEventDateBounds(ev);
+    if (!startDate) return;
+    if (startDate.getFullYear() === year && startDate.getMonth() === month) {
+      const dateNum = startDate.getDate();
       eventCounts[dateNum] = (eventCounts[dateNum] || 0) + 1;
     }
   });

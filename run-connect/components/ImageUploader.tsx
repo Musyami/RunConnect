@@ -17,6 +17,7 @@ interface ImageUploaderProps {
   valueUrl?: string;
   onUploaded: (url: string) => void;
   error?: boolean;
+  errorMessage?: string;
 }
 
 export default function ImageUploader({
@@ -27,6 +28,7 @@ export default function ImageUploader({
   valueUrl,
   onUploaded,
   error = false,
+  errorMessage = "Kolom ini wajib diunggah.",
 }: ImageUploaderProps) {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -113,7 +115,7 @@ export default function ImageUploader({
 
       {error && !isSuccess && !uploadError && (
         <div className="err" style={{ display: "block" }}>
-          Kolom ini wajib diunggah.
+          {errorMessage}
         </div>
       )}
     </div>

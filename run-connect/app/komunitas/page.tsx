@@ -1,16 +1,27 @@
 "use client";
 
 // app/komunitas/page.tsx
-// Halaman Direktori Komunitas Lari sesuai spesifikasi PRD2 dan prototipe reference/Run_Connect.html.
-// Membaca data komunitas berstatus 'dipublikasikan' dari database Supabase.
+// Halaman Direktori Komunitas Lari sesuai PRD3 & prototype/Run_Connect.html.
+// Mendukung filter area serta filter hari, jarak, dan pace yang membaca semua sesi jadwal komunitas.
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import BannerCarousel from "@/components/BannerCarousel";
 import KomunitasCard from "@/components/KomunitasCard";
-import { EmptyState } from "@/components/StateDisplay";
+import Pagination, { useCardsPerPage } from "@/components/Pagination";
+import { EmptyState, ErrorState } from "@/components/StateDisplay";
 import { fetchPublishedKomunitas } from "@/lib/supabase/queries";
-import { KomunitasData, sampleKomunitas, sampleBanners } from "@/data";
+import { useSupabaseRealtime } from "@/lib/supabase/realtime";
+import { KomunitasData } from "@/data";
 import { trackFilter } from "@/lib/track";
+import {
+  formatKomunitasScheduleSummary,
+  getAvailableKomunitasDays,
+  getAvailableKomunitasDistances,
+  getAvailableKomunitasPaces,
+  matchesKomunitasScheduleFilters,
+  normalizeJadwalList,
+} from "@/lib/komunitas-utils";
 
 const AREA_OPTIONS = [
   "Semua area",
@@ -22,11 +33,21 @@ const AREA_OPTIONS = [
 ];
 
 export default function KomunitasPage() {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedArea, setSelectedArea] = useState("Semua area");
+  const [selectedDay, setSelectedDay] = useState("Semua hari");
+  const [selectedDistance, setSelectedDistance] = useState("Semua jarak");
+  const [selectedPace, setSelectedPace] = useState("Semua pace");
   const [komunitasList, setKomunitasList] = useState<KomunitasData[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const perPage = useCardsPerPage();
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedArea, selectedDay, selectedDistance, selectedPace]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -34,14 +55,10 @@ export default function KomunitasPage() {
 
     try {
       const data = await fetchPublishedKomunitas();
-      if (data && data.length > 0) {
-        setKomunitasList(data);
-      } else {
-        setKomunitasList(sampleKomunitas);
-      }
+      setKomunitasList(data || []);
     } catch {
       setLoadError(true);
-      setKomunitasList(sampleKomunitas);
+      setKomunitasList([]);
     } finally {
       setLoading(false);
     }
@@ -50,6 +67,8 @@ export default function KomunitasPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useSupabaseRealtime(["komunitas"], loadData);
 
   // Catat pemakaian pencarian nama komunitas setelah pengguna berhenti mengetik 800 ms
   useEffect(() => {
@@ -61,32 +80,70 @@ export default function KomunitasPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Filter komunitas berdasarkan nama dan area
+  // Opsi filter Hari, Jarak, dan Pace dari semua sesi jadwal komunitas yang tersedia
+  const dayOptions = useMemo(() => {
+    return ["Semua hari", ...getAvailableKomunitasDays(komunitasList)];
+  }, [komunitasList]);
+
+  const distanceOptions = useMemo(() => {
+    return ["Semua jarak", ...getAvailableKomunitasDistances(komunitasList)];
+  }, [komunitasList]);
+
+  const paceOptions = useMemo(() => {
+    return ["Semua pace", ...getAvailableKomunitasPaces(komunitasList)];
+  }, [komunitasList]);
+
+  // Filter komunitas berdasarkan nama, area, hari, jarak, dan pace di semua jadwal
   const filteredKomunitas = useMemo(() => {
     return komunitasList.filter((k) => {
-      // Filter Area
       if (selectedArea !== "Semua area" && k.area !== selectedArea) {
         return false;
       }
-      // Filter Pencarian Nama
       if (
         searchQuery.trim() !== "" &&
         !k.nama.toLowerCase().includes(searchQuery.toLowerCase())
       ) {
         return false;
       }
-      return true;
+      const sessions = normalizeJadwalList(
+        k as unknown as Record<string, unknown>
+      );
+      return matchesKomunitasScheduleFilters(sessions, {
+        day: selectedDay,
+        distance: selectedDistance,
+        pace: selectedPace,
+      });
     });
-  }, [komunitasList, searchQuery, selectedArea]);
+  }, [
+    komunitasList,
+    searchQuery,
+    selectedArea,
+    selectedDay,
+    selectedDistance,
+    selectedPace,
+  ]);
+
+  const handleResetFilters = () => {
+    setSearchQuery("");
+    setSelectedArea("Semua area");
+    setSelectedDay("Semua hari");
+    setSelectedDistance("Semua jarak");
+    setSelectedPace("Semua pace");
+  };
 
   return (
     <main>
-      {/* Banner Carousel Komunitas */}
-      <BannerCarousel slides={sampleBanners.komunitas} />
+      {/* Banner Carousel Komunitas (membaca dari Supabase header_slides secara realtime) */}
+      <BannerCarousel pageKey="komunitas" />
 
       <div className="w">
         <section className="s">
-          <h2 style={{ marginBottom: "12px" }}>Komunitas Lari</h2>
+          <h2 style={{ marginBottom: "6px" }}>Komunitas Lari</h2>
+          <p className="dsc">
+            Daftar komunitas lari di Surabaya dan sekitarnya. Pilih salah satu
+            kartu, lalu klik Lihat Selengkapnya untuk jadwal latihan, jarak,
+            dan cara bergabung.
+          </p>
 
           {/* Banner Galat bila gagal hubungi database */}
           {loadError && (
@@ -103,7 +160,7 @@ export default function KomunitasPage() {
                 alignItems: "center",
               }}
             >
-              <span>Gagal memuat dari database. Menampilkan data cadangan.</span>
+              <span>Gagal memuat data komunitas dari database.</span>
               <button
                 type="button"
                 className="btn sm"
@@ -115,7 +172,7 @@ export default function KomunitasPage() {
             </div>
           )}
 
-          {/* Bar Pencarian Nama & Satu Filter Area */}
+          {/* Bar Pencarian & Filter (Area, Hari, Jarak, Pace membaca semua sesi jadwal) */}
           <div className="bar">
             <input
               type="text"
@@ -141,39 +198,121 @@ export default function KomunitasPage() {
                 </option>
               ))}
             </select>
+
+            <select
+              className="se"
+              value={selectedDay}
+              onChange={(e) => {
+                setSelectedDay(e.target.value);
+                trackFilter("/komunitas", "hari", e.target.value);
+              }}
+              aria-label="Filter hari latihan"
+            >
+              {dayOptions.map((day) => (
+                <option key={day} value={day}>
+                  {day}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="se"
+              value={selectedDistance}
+              onChange={(e) => {
+                setSelectedDistance(e.target.value);
+                trackFilter("/komunitas", "jarak", e.target.value);
+              }}
+              aria-label="Filter jarak latihan"
+            >
+              {distanceOptions.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="se"
+              value={selectedPace}
+              onChange={(e) => {
+                setSelectedPace(e.target.value);
+                trackFilter("/komunitas", "pace", e.target.value);
+              }}
+              aria-label="Filter pace latihan"
+            >
+              {paceOptions.map((pace) => (
+                <option key={pace} value={pace}>
+                  {pace}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Keadaan Memuat, Kosong, atau Grid Komunitas */}
+          <div id="lst" />
           {loading ? (
             <div className="empty">Memuat daftar komunitas...</div>
-          ) : filteredKomunitas.length > 0 ? (
-            <div className="grid">
-              {filteredKomunitas.map((k, i) => (
-                <KomunitasCard
-                  key={k.id}
-                  colorIndex={i}
-                  komunitas={{
-                    id: k.id,
-                    slug: k.slug,
-                    name: k.nama,
-                    area: k.area,
-                    kecamatan: k.kecamatan,
-                    memberCount: k.jumlah_anggota,
-                    membershipType: k.keanggotaan,
-                    description: k.deskripsi,
-                  }}
+          ) : loadError && komunitasList.length === 0 ? (
+            <ErrorState
+              message="Gagal memuat data komunitas dari database."
+              onRetry={loadData}
+            />
+          ) : filteredKomunitas.length > 0 ? (() => {
+            const totalPages = Math.max(1, Math.ceil(filteredKomunitas.length / perPage));
+            const safePage = Math.min(currentPage, totalPages);
+            const pagedKomunitas = filteredKomunitas.slice(
+              (safePage - 1) * perPage,
+              safePage * perPage
+            );
+            return (
+              <>
+                <div className="grid">
+                  {pagedKomunitas.map((k, i) => {
+                    const sessions = normalizeJadwalList(
+                      k as unknown as Record<string, unknown>
+                    );
+                    return (
+                      <KomunitasCard
+                        key={k.id}
+                        colorIndex={(safePage - 1) * perPage + i}
+                        komunitas={{
+                          id: k.id,
+                          slug: k.slug,
+                          name: k.nama,
+                          area: k.area,
+                          kecamatan: k.kecamatan,
+                          memberCount: k.jumlah_anggota,
+                          membershipType: k.keanggotaan,
+                          scheduleSummary:
+                            formatKomunitasScheduleSummary(sessions),
+                          description: k.deskripsi,
+                          foto: k.foto,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <Pagination
+                  totalItems={filteredKomunitas.length}
+                  currentPage={safePage}
+                  perPage={perPage}
+                  onPageChange={setCurrentPage}
                 />
-              ))}
-            </div>
+              </>
+            );
+          })() : komunitasList.length === 0 ? (
+            <EmptyState
+              title="Belum ada data"
+              message="Belum ada komunitas di Run Connect. Punya komunitas lari atau tahu komunitasnya? Usulkan lewat tombol di bawah."
+              actionText="Usulkan Komunitas"
+              onAction={() => router.push("/daftar/komunitas")}
+            />
           ) : (
             <EmptyState
-              title="Tidak ada komunitas ditemukan"
-              message="Coba ubah kata kunci pencarian atau pilih area lain di Surabaya."
-              actionText="Reset Pencarian"
-              onAction={() => {
-                setSearchQuery("");
-                setSelectedArea("Semua area");
-              }}
+              title="Belum ada hasil yang cocok"
+              message="Coba ubah atau hapus filter."
+              actionText="Reset filter"
+              onAction={handleResetFilters}
             />
           )}
         </section>
