@@ -5,11 +5,12 @@
 // 3. Batas ukuran dan tipe berkas gambar (maksimal 5 MB, PNG/JPG/WEBP).
 // 4. Batasan panjang string untuk mencegah spam payload.
 
-// Membersihkan tag HTML dari teks agar tersimpan murni sebagai plain text
+// Membersihkan tag HTML dari teks agar tersimpan murni sebagai plain text sambil menjaga baris baru / paragraf
 export function sanitizeText(input: unknown): string {
   if (typeof input !== "string") return "";
-  // Hapus semua tag HTML dan spasi berlebih di awal/akhir
+  // Hapus semua tag HTML, normalkan line ending ke \n, dan rapikan spasi/enter di tepi luar
   return input
+    .replace(/\r\n?/g, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/[<>]/g, "")
     .trim();

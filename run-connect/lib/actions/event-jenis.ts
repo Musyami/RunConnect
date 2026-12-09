@@ -54,7 +54,7 @@ export async function addCustomEventJenis(rawNama: string): Promise<AddEventJeni
 
   const { error } = await supabase
     .from("event_jenis")
-    .insert({ nama, dibuat_oleh: user.id });
+    .insert({ nama });
 
   if (error) {
     // Jika bentrok unik dari balapan request, anggap sudah tersedia
@@ -64,9 +64,12 @@ export async function addCustomEventJenis(rawNama: string): Promise<AddEventJeni
     return { success: false, error: "Gagal menyimpan jenis event baru: " + error.message };
   }
 
+  revalidatePath("/");
   revalidatePath("/event");
   revalidatePath("/event/minggu-ini");
   revalidatePath("/event/bulan-ini");
+  revalidatePath("/event/kalender/2026");
+  revalidatePath("/event/kalender/2027");
   revalidatePath("/daftar/event");
   revalidatePath("/admin");
 

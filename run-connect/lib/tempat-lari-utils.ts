@@ -149,9 +149,12 @@ export function normalizeKeramaianJadwal(
 }
 
 // Menormalkan parkir_list agar Motor & Mobil selalu ada di awal diikuti kendaraan tambahan
+// preserveEmpty = true dipakai saat mengisi/mengedit form agar kendaraan baru yang belum diisi tidak langsung terhapus
 export function normalizeParkirList(
-  rawRow: Record<string, unknown>
+  rawRow: Record<string, unknown>,
+  options?: { preserveEmpty?: boolean }
 ): TempatParkirItem[] {
+  const preserveEmpty = Boolean(options?.preserveEmpty);
   const rawList = Array.isArray(rawRow.parkir_list)
     ? rawRow.parkir_list
     : Array.isArray(rawRow.pr)
@@ -187,17 +190,23 @@ export function normalizeParkirList(
           st,
         } satisfies TempatParkirItem;
       })
-      .filter((x): x is TempatParkirItem => Boolean(x && (x.n || x.av)));
+      .filter((x): x is TempatParkirItem =>
+        preserveEmpty ? Boolean(x) : Boolean(x && (x.n || x.av))
+      );
 
+    const motorIdx = mapped.findIndex((x) => x.n.toLowerCase() === "motor");
     const motor =
-      mapped.find((x) => x.n.toLowerCase() === "motor") ||
-      ({ n: "Motor", av: "", pt: "", tf: "", st: "" } satisfies TempatParkirItem);
-    const mobil =
-      mapped.find((x) => x.n.toLowerCase() === "mobil") ||
-      ({ n: "Mobil", av: "", pt: "", tf: "", st: "" } satisfies TempatParkirItem);
-    const extras = mapped.filter(
-      (x) => x.n.toLowerCase() !== "motor" && x.n.toLowerCase() !== "mobil"
+      motorIdx >= 0
+        ? mapped[motorIdx]
+        : ({ n: "Motor", av: "", pt: "", tf: "", st: "" } satisfies TempatParkirItem);
+    const mobilIdx = mapped.findIndex(
+      (x, idx) => idx !== motorIdx && x.n.toLowerCase() === "mobil"
     );
+    const mobil =
+      mobilIdx >= 0
+        ? mapped[mobilIdx]
+        : ({ n: "Mobil", av: "", pt: "", tf: "", st: "" } satisfies TempatParkirItem);
+    const extras = mapped.filter((_, idx) => idx !== motorIdx && idx !== mobilIdx);
     return [motor, mobil, ...extras];
   }
 

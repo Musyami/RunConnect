@@ -91,21 +91,48 @@ export function toWibTimeString(val: unknown, explicitJam?: unknown): string {
   }).format(d);
 }
 
-// Normalisasi array jenis event dari kolom baru atau lama
+// Normalisasi array jenis event dari kolom baru atau lama (mendukung input array maupun objek baris)
 export function normalizeJenisList(
   jenisList: unknown,
   fallbackJenis?: unknown
 ): string[] {
-  if (Array.isArray(jenisList) && jenisList.length > 0) {
-    return Array.from(
-      new Set(jenisList.map((x) => String(x || "").trim()).filter(Boolean))
-    );
+  let rawList = jenisList;
+  let rawFallback = fallbackJenis;
+
+  if (
+    jenisList &&
+    typeof jenisList === "object" &&
+    !Array.isArray(jenisList) &&
+    !(jenisList instanceof Date)
+  ) {
+    const obj = jenisList as Record<string, unknown>;
+    rawList = obj.jenis_list ?? obj.jenisList;
+    rawFallback = obj.jenis_event ?? obj.jenisEvent ?? obj.jenis ?? fallbackJenis;
   }
-  const single = String(fallbackJenis || "").trim();
+
+  const dedupe = (items: string[]) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of items) {
+      const clean = item.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    }
+    return out;
+  };
+
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const cleaned = dedupe(rawList.map((x) => String(x || "")));
+    if (cleaned.length > 0) return cleaned;
+  }
+
+  const single = String(rawFallback || "").trim();
   if (!single) return [];
-  return Array.from(
-    new Set(single.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean))
-  );
+  return dedupe(single.split(/\s*,\s*/));
 }
 
 // Bangun kategori_detail dari struktur baru atau fallback kolom lama (kompatibel baris lama)

@@ -356,23 +356,7 @@ export default function BerandaPage() {
           ) : (
             <MobileLoopCarousel className="grid cr">
               {openEvents.slice(0, 6).map((ev, i) => (
-                <EventCard
-                  key={ev.id}
-                  colorIndex={i}
-                  event={{
-                    id: ev.id,
-                    slug: ev.slug,
-                    title: ev.judul,
-                    date: ev.tgl_mulai,
-                    category: ev.jenis,
-                    location: ev.alamat,
-                    area: ev.area,
-                    distances: ev.kategori_jarak.join(" · "),
-                    price: ev.biaya[0]?.nominal ?? 0,
-                    isOpen: ev.status === "buka",
-                    poster: ev.poster,
-                  }}
-                />
+                <EventCard key={ev.id} colorIndex={i} event={ev} />
               ))}
             </MobileLoopCarousel>
           )}
@@ -413,23 +397,7 @@ export default function BerandaPage() {
           ) : (
             <MobileLoopCarousel className="grid cr">
               {thisWeekEvents.slice(0, 6).map((ev, i) => (
-                <EventCard
-                  key={ev.id}
-                  colorIndex={i}
-                  event={{
-                    id: ev.id,
-                    slug: ev.slug,
-                    title: ev.judul,
-                    date: ev.tgl_mulai,
-                    category: ev.jenis,
-                    location: ev.alamat,
-                    area: ev.area,
-                    distances: ev.kategori_jarak.join(" · "),
-                    price: ev.biaya[0]?.nominal ?? 0,
-                    isOpen: ev.status === "buka",
-                    poster: ev.poster,
-                  }}
-                />
+                <EventCard key={ev.id} colorIndex={i} event={ev} />
               ))}
             </MobileLoopCarousel>
           )}

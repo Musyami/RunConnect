@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Bookmark, Share2, MapPin } from "lucide-react";
 import EventCard from "@/components/EventCard";
+import MultiParagraphText from "@/components/MultiParagraphText";
 import SocialButton from "@/components/SocialButton";
 import { fetchEventBySlug, fetchPublishedEvents } from "@/lib/supabase/queries";
 import { useSupabaseRealtime } from "@/lib/supabase/realtime";
@@ -332,9 +333,10 @@ export default function DetailEventPage() {
                     <h3 style={{ fontSize: "18px", marginBottom: "8px" }}>
                       Tentang Event Ini
                     </h3>
-                    <p style={{ lineHeight: 1.7, color: "var(--tx)" }}>
-                      {event.deskripsi}
-                    </p>
+                    <MultiParagraphText
+                      text={event.deskripsi}
+                      style={{ color: "var(--tx)" }}
+                    />
                   </div>
                 </>
               )}

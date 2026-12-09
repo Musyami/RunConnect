@@ -75,7 +75,7 @@ export function normalizeLokasiFormFromRecord(
 ): LokasiFormValue {
   const jamBukaMingguan = normalizeJamMingguan(raw);
   const keramaianJadwal = normalizeKeramaianJadwal(raw);
-  const parkirList = normalizeParkirList(raw);
+  const parkirList = normalizeParkirList(raw, { preserveEmpty: true });
 
   return {
     nama: String(raw.nama || ""),
@@ -593,7 +593,8 @@ export default function LokasiFormFields({
           <div className="wgl">
             {value.parkir_list.map((p, idx) => {
               const isFixed =
-                p.n.toLowerCase() === "motor" || p.n.toLowerCase() === "mobil";
+                idx < 2 &&
+                (p.n.toLowerCase() === "motor" || p.n.toLowerCase() === "mobil");
               return (
                 <div className="wgb" key={idx}>
                   <div className="wgrow">

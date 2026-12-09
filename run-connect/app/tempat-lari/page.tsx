@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import BannerCarousel from "@/components/BannerCarousel";
 import { Chips } from "@/components/FilterBar";
+import MultiParagraphText from "@/components/MultiParagraphText";
 import { TempatLariData } from "@/data";
 import { fetchPublishedTempatLari } from "@/lib/supabase/queries";
 import { useSupabaseRealtime } from "@/lib/supabase/realtime";
@@ -648,7 +649,10 @@ export default function TempatLariPage() {
                   {selectedPlace.catatan && selectedPlace.catatan.trim() !== "" && (
                     <div className="row">
                       <b>Catatan</b>
-                      <span>{selectedPlace.catatan}</span>
+                      <MultiParagraphText
+                        text={selectedPlace.catatan}
+                        style={{ flex: 1 }}
+                      />
                     </div>
                   )}
 

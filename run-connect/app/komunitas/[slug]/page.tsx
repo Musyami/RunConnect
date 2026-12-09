@@ -8,6 +8,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import EventCard from "@/components/EventCard";
+import MultiParagraphText from "@/components/MultiParagraphText";
 import SocialButton from "@/components/SocialButton";
 import { fetchKomunitasBySlug, fetchPublishedEvents } from "@/lib/supabase/queries";
 import { useSupabaseRealtime } from "@/lib/supabase/realtime";
@@ -218,9 +219,11 @@ export default function DetailKomunitasPage() {
               </div>
 
               {komunitas.deskripsi && (
-                <p className="mut" style={{ margin: "14px 0" }}>
-                  {komunitas.deskripsi}
-                </p>
+                <MultiParagraphText
+                  text={komunitas.deskripsi}
+                  className="mut"
+                  style={{ margin: "14px 0" }}
+                />
               )}
 
               <div

@@ -90,7 +90,17 @@ export function normalizeEventFormFromRecord(
   raw: Record<string, unknown>,
   defaultStatus = "dipublikasikan"
 ): EventFormValue {
-  const jenisList = normalizeJenisList(raw);
+  const hasExplicitEmptyJenis =
+    Array.isArray(raw.jenis_list) &&
+    raw.jenis_list.length === 0 &&
+    !raw.jenis &&
+    !raw.jenis_event;
+  const jenisList = hasExplicitEmptyJenis
+    ? []
+    : normalizeJenisList(
+        raw.jenis_list ?? raw.jenisList,
+        raw.jenis_event ?? raw.jenisEvent ?? raw.jenis
+      );
   const kat = normalizeKategoriDetail(raw);
   const mode = raw.pendaftaran_mode === "kuota" || raw.pendaftaranMode === "kuota" ? "kuota" : "tanggal";
 

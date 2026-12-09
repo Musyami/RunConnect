@@ -1172,6 +1172,7 @@ export default function AdminDashboardClient({ initialData }: Props) {
     setEditFormData((prev) => ({
       ...prev,
       ...next,
+      jenis: next.jenis_list[0] || "",
       kontak_whatsapp: next.whatsapp,
       kontak_instagram: next.instagram,
       kontak_sosmed_lain: next.extra_sosmed,

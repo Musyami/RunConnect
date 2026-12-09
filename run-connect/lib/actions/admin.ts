@@ -250,14 +250,14 @@ export async function approveSubmission(
         if (!exJn) {
           await supabase
             .from("event_jenis")
-            .insert({ nama: cleanJn, dibuat_oleh: user.id });
+            .insert({ nama: cleanJn });
         }
       }
 
       const { error: insertErr } = await supabase.from("events").insert({
         judul,
         slug: baseSlug,
-        deskripsi: String(finalData.deskripsi || ""),
+        deskripsi: sanitizeText(finalData.deskripsi || ""),
         poster: String(finalData.poster || ""),
         organizer: String(finalData.organizer || ""),
         jenis: jenisList[0] || String(finalData.jenis_event || finalData.jenis || "Fun Run"),
@@ -323,7 +323,7 @@ export async function approveSubmission(
       const { error: insertErr } = await supabase.from("komunitas").insert({
         nama,
         slug: baseSlug,
-        deskripsi: String(finalData.deskripsi || ""),
+        deskripsi: sanitizeText(finalData.deskripsi || ""),
         foto: String(finalData.foto || ""),
         logo: String(finalData.logo || ""),
         area: String(finalData.area || ""),
@@ -413,7 +413,7 @@ export async function approveSubmission(
         parkir_tarif: firstParkir?.pt === "Berbayar" ? Number(firstParkir.tf) || 0 : Number(finalData.parkir_tarif || finalData.tarif) || 0,
         parkir_stnk: firstParkir ? firstParkir.st === "ya" : !!(finalData.parkir_stnk || finalData.stnk),
         fasilitas: Array.isArray(finalData.fasilitas) ? finalData.fasilitas : [],
-        catatan: String(finalData.catatan || ""),
+        catatan: sanitizeText(finalData.catatan || ""),
         foto: String(finalData.foto || ""),
         status: "dipublikasikan",
         pengaju_id: sub.pengaju_id,
@@ -661,7 +661,7 @@ export async function saveAdminEvent(
       if (!exJn) {
         await supabase
           .from("event_jenis")
-          .insert({ nama: jn, dibuat_oleh: user.id });
+          .insert({ nama: jn });
       }
     }
 
@@ -731,7 +731,7 @@ export async function saveAdminEvent(
     const payload = {
       judul,
       slug,
-      deskripsi: String(rawData.deskripsi || ""),
+      deskripsi: sanitizeText(rawData.deskripsi || ""),
       poster: String(rawData.poster || ""),
       organizer: String(rawData.organizer || ""),
       jenis: jenisList[0] || String(rawData.jenis_event || rawData.jenis || ""),
@@ -839,7 +839,7 @@ export async function saveAdminKomunitas(
     const payload = {
       nama,
       slug,
-      deskripsi: String(rawData.deskripsi || ""),
+      deskripsi: sanitizeText(rawData.deskripsi || ""),
       foto: String(rawData.foto || ""),
       logo: String(rawData.logo || ""),
       area: String(rawData.area || ""),
@@ -967,7 +967,7 @@ export async function saveAdminTempatLari(
       parkir_tarif: firstParkir?.pt === "Berbayar" ? Number(firstParkir.tf) || 0 : 0,
       parkir_stnk: firstParkir ? firstParkir.st === "ya" : false,
       fasilitas: Array.isArray(rawData.fasilitas) ? rawData.fasilitas : [],
-      catatan: String(rawData.catatan || ""),
+      catatan: sanitizeText(rawData.catatan || ""),
       foto: String(rawData.foto || ""),
       status: String(rawData.status || "dipublikasikan").toLowerCase().replace(" ", "_"),
       diperbarui_pada: new Date().toISOString(),

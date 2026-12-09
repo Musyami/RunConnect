@@ -69,8 +69,7 @@ async function checkSubmissionRateLimit(
 // Sinkronkan jenis event baru buatan mitra ke tabel event_jenis agar tersedia untuk event lain
 async function syncCustomEventJenis(
   supabase: ReturnType<typeof createClient> extends Promise<infer T> ? T : never,
-  jenisList: string[],
-  userId: string
+  jenisList: string[]
 ) {
   for (const raw of jenisList) {
     const nama = sanitizeText(raw);
@@ -83,7 +82,7 @@ async function syncCustomEventJenis(
     if (!existing) {
       await supabase
         .from("event_jenis")
-        .insert({ nama, dibuat_oleh: userId });
+        .insert({ nama });
     }
   }
 }
@@ -689,7 +688,7 @@ export async function createSubmission(
       };
     }
     cleanData = result.cleanData;
-    await syncCustomEventJenis(supabase, cleanData.jenis_list, user.id);
+    await syncCustomEventJenis(supabase, cleanData.jenis_list);
   } else if (jenis === "komunitas") {
     const result = validateAndNormalizeKomunitasSubmission(rawData);
     if (Object.keys(result.fieldErrors).length > 0) {
@@ -803,7 +802,7 @@ export async function updateSubmission(
       };
     }
     dataToSave = result.cleanData;
-    await syncCustomEventJenis(supabase, dataToSave.jenis_list, user.id);
+    await syncCustomEventJenis(supabase, dataToSave.jenis_list);
   } else if (existing.jenis === "komunitas") {
     const result = validateAndNormalizeKomunitasSubmission(dataToSave);
     if (Object.keys(result.fieldErrors).length > 0) {
